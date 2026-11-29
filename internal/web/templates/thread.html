@@ -41,7 +41,7 @@
           </a>
           {{end}}
         </div>
-        <p class="tiny">Attachments are downloaded as files and never opened in Watchpost. Treat them as untrusted.</p>
+        <p class="tiny">Attachments are downloaded as files and never opened here. Treat them as untrusted.</p>
         {{end}}
         <div class="mail-actions small">
           {{if $m.FileID}}<a href="{{$base}}/emails/{{$m.ID}}/original">Download original .eml</a>{{end}}
@@ -85,7 +85,7 @@
     {{if $d.Others}}
     <section class="card">
       <h2>Wrong conversation?</h2>
-      <p class="small muted">Watchpost files replies by their email headers, then by subject. Move the newest message if it landed in the wrong place.</p>
+      <p class="small muted">Replies are filed by their email headers, then by subject. Move the newest message if it landed in the wrong place.</p>
       {{$last := $t.Last}}
       <form method="post" action="{{$base}}/emails/{{$last.ID}}/move" class="mt10">{{template "csrf" $u}}
         <select name="thread" aria-label="Move to">{{range $d.Others}}<option value="{{.ID}}">{{short .Subject 60}}</option>{{end}}<option value="0">Start a new conversation</option></select>

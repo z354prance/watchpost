@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{.Title}} · Watchpost</title>
+<title>{{.Title}}</title>
 <link rel="icon" type="image/png" href="/static/favicon.png?v={{.Version}}">
 <link rel="icon" type="image/svg+xml" href="/static/logo.svg?v={{.Version}}">
 <link rel="apple-touch-icon" href="/static/apple-touch-icon.png?v={{.Version}}">
@@ -14,7 +14,7 @@
 {{if .User}}
 <header class="topbar">
   <div class="wrap">
-    <a class="brand" href="/"><img src="/static/logo.svg?v={{.Version}}" alt="">Watchpost</a>
+    <a class="brand" href="/" aria-label="Home"><img src="/static/logo.svg?v={{.Version}}" alt=""></a>
     <nav class="nav">
       <a href="/" class="{{if eq .Section "home"}}on{{end}}">My work{{with .Counts}}{{if or .Mentions .Escalations}}<span class="dot">{{add .Mentions .Escalations}}</span>{{end}}{{end}}</a>
       <a href="/cases" class="{{if eq .Section "cases"}}on{{end}}">Cases</a>
@@ -38,7 +38,7 @@
   {{if .Flash}}<div class="flash{{if .FlashErr}} err{{end}}" role="status">{{.Flash}}</div>{{end}}
   {{template "content" .}}
 </main>
-<div class="footer">Watchpost {{.Version}} · times shown in {{tz}}</div>
+<div class="footer">Version {{.Version}} · times shown in {{tz}}</div>
 {{else}}
 {{template "content" .}}
 {{end}}

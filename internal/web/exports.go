@@ -95,12 +95,12 @@ func (s selection) has(m map[string]bool, id int64) bool { return s.all || m[fmt
 
 func (a *App) reportPDF(s snapshot, sel selection) []byte {
 	c := s.Case
-	d := pdf.New("Watchpost " + c.Ref)
+	d := pdf.New("Case " + c.Ref)
 	title := "Case report"
 	if !sel.all {
 		title = "Selected-content report"
 	}
-	d.Small("WATCHPOST · " + strings.ToUpper(title))
+	d.Small(strings.ToUpper(title))
 	d.Title(c.Ref + ": " + c.Title)
 	d.Small(fmt.Sprintf("Prepared by %s on %s (%s)", s.ExportedBy, s.ExportedAt.In(a.tz).Format("January 2, 2006 3:04 PM"), a.tz))
 	if !sel.all {
@@ -236,7 +236,7 @@ func (a *App) reportPDF(s snapshot, sel selection) []byte {
 				if m.Sent() {
 					kind = "Sent"
 					if m.LetterID > 0 {
-						kind = "Sent (Watchpost letter, " + m.Channel + ")"
+						kind = "Sent (letter, " + m.Channel + ")"
 					}
 				}
 				d.Small(fmt.Sprintf("%s · %s · From %s · To %s%s", kind, ts(m.SentAt), fallback(m.From, "—"), fallback(m.To, "—"),
@@ -501,7 +501,7 @@ func (a *App) caseZIP(ctx context.Context, s snapshot) ([]byte, error) {
 		}
 		lrows.Close()
 	}
-	readme := fmt.Sprintf(`Watchpost case export: %s
+	readme := fmt.Sprintf(`Case export: %s
 Exported %s by %s
 
 report.pdf    Readable report of every record on the case.

@@ -105,7 +105,7 @@ func (a *App) communicationResponded(w http.ResponseWriter, r *http.Request, u *
 }
 
 func (a *App) templates(ctx context.Context, activeOnly bool) []Template {
-	q := `SELECT t.id, t.name, t.subject, t.body, t.active, t.updated_at, COALESCE(` + who("u") + `,'Watchpost') FROM letter_templates t LEFT JOIN users u ON u.id=t.updated_by`
+	q := `SELECT t.id, t.name, t.subject, t.body, t.active, t.updated_at, COALESCE(` + who("u") + `,'Starter template') FROM letter_templates t LEFT JOIN users u ON u.id=t.updated_by`
 	if activeOnly {
 		q += ` WHERE t.active`
 	}
@@ -264,7 +264,7 @@ func (a *App) letterSave(w http.ResponseWriter, r *http.Request, u *User) {
 
 func (a *App) renderLetter(ctx context.Context, c *Case, l *Letter, sentAt time.Time) []byte {
 	lh := a.letterhead(ctx)
-	d := pdf.New(fallback(lh.OrgName, "Watchpost") + " · " + c.Ref)
+	d := pdf.New(strings.TrimPrefix(lh.OrgName+" · "+c.Ref, " · "))
 	logoHasName := false
 	if lh.HasLogo {
 		logoHasName = d.Logo(lh.Logo, 200, 48)

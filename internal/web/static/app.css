@@ -39,7 +39,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .topbar .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 18px; color: var(--ink); }
 .brand:hover { text-decoration: none; }
-.brand img { height: 44px; width: auto; margin: -6px 0; }
+.brand img { height: 46px; width: auto; margin: -7px 0; display: block; }
 .nav { display: flex; gap: 4px; }
 .nav a { display: inline-flex; align-items: center; white-space: nowrap; color: var(--ink-2); padding: 6px 12px; border-radius: 8px; font-weight: 500; position: relative; }
 .nav a:hover { background: var(--line-2); text-decoration: none; }
@@ -222,7 +222,7 @@ details.bare { border: 0; padding: 0; background: none; }
 
 /* Status page */
 .status-page { max-width: 460px; margin: 16vh auto; text-align: center; padding: 0 20px; }
-.status-page img { width: 56px; height: 56px; margin-bottom: 18px; }
+.status-page img { height: 72px; width: auto; margin-bottom: 18px; }
 .status-page h1 { margin-bottom: 10px; }
 .status-page p { color: var(--muted); }
 

@@ -306,7 +306,7 @@ func (a *App) ready(h http.HandlerFunc) http.HandlerFunc {
 		if a.db() == nil {
 			msg, _ := a.dbErr.Load().(string)
 			w.Header().Set("Retry-After", "10")
-			a.renderStatus(w, http.StatusServiceUnavailable, "Starting up", "Watchpost is "+msg+". This page refreshes on its own.", true)
+			a.renderStatus(w, http.StatusServiceUnavailable, "Starting up", "The app is "+msg+". This page refreshes on its own.", true)
 			return
 		}
 		h(w, r)

@@ -69,7 +69,7 @@ func (a *App) user(h handler) http.HandlerFunc {
 				return
 			}
 			if errors.Is(err, errNoAccess) {
-				a.renderStatus(w, http.StatusForbidden, "No access", "Your account does not have access to Watchpost. Ask an administrator to add you.", false)
+				a.renderStatus(w, http.StatusForbidden, "No access", "Your account does not have access. Ask an administrator to add you.", false)
 				return
 			}
 			http.Error(w, "Sign in required.", http.StatusUnauthorized)
@@ -99,7 +99,7 @@ func (a *App) user(h handler) http.HandlerFunc {
 func (a *App) admin(h handler) handler {
 	return func(w http.ResponseWriter, r *http.Request, u *User) {
 		if !u.IsAdmin() {
-			a.renderStatus(w, http.StatusForbidden, "Administrators only", "Only Watchpost administrators can open this page.", false)
+			a.renderStatus(w, http.StatusForbidden, "Administrators only", "Only administrators can open this page.", false)
 			return
 		}
 		h(w, r, u)
@@ -241,7 +241,7 @@ func (a *App) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	userID, err := a.signIn(r.Context(), id.Email, id.Name)
 	if errors.Is(err, errNoAccess) {
-		a.renderHTML(w, http.StatusForbidden, "No access", "You're signed in as <b>"+html.EscapeString(id.Email)+"</b>, but you don't have access to Watchpost yet. Ask a Watchpost administrator to add this exact address.")
+		a.renderHTML(w, http.StatusForbidden, "No access", "You're signed in as <b>"+html.EscapeString(id.Email)+"</b>, but you don't have access yet. Ask an administrator to add this exact address.")
 		return
 	}
 	if err != nil {
@@ -261,7 +261,7 @@ func (a *App) logout(w http.ResponseWriter, r *http.Request) {
 		a.db().ExecContext(r.Context(), `DELETE FROM sessions WHERE token_hash=$1`, hashToken(c.Value))
 	}
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: "", Path: "/", MaxAge: -1})
-	a.renderHTML(w, http.StatusOK, "Signed out", `You have left Watchpost. <a href="/auth/login">Sign in again</a>.`)
+	a.renderHTML(w, http.StatusOK, "Signed out", `You're signed out. <a href="/auth/login">Sign in again</a>.`)
 }
 
 // Development sign-in exists only for running Watchpost on a laptop without
