@@ -39,7 +39,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .topbar .wrap { display: flex; align-items: center; gap: 22px; height: 60px; }
 .brand { display: flex; align-items: center; gap: 9px; font-weight: 650; font-size: 18px; color: var(--ink); }
 .brand:hover { text-decoration: none; }
-.brand img { width: 36px; height: 36px; }
+.brand img { height: 44px; width: auto; margin: -6px 0; }
 .nav { display: flex; gap: 4px; }
 .nav a { display: inline-flex; align-items: center; white-space: nowrap; color: var(--ink-2); padding: 6px 12px; border-radius: 8px; font-weight: 500; position: relative; }
 .nav a:hover { background: var(--line-2); text-decoration: none; }
