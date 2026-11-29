@@ -157,7 +157,7 @@ tr.click:hover td { background: #f7fbfe; }
 
 /* Forms */
 label { display: block; font-weight: 500; color: var(--ink-2); margin-bottom: 5px; font-size: 13px; }
-input[type=text], input[type=email], input[type=date], input[type=datetime-local], input[type=search], input:not([type]), select, textarea {
+input[type=text], input[type=email], input[type=date], input[type=time], input[type=datetime-local], input[type=search], input:not([type]), select, textarea {
   width: 100%; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 8px; background: #fff; font: inherit; color: var(--ink); }
 input:focus, select:focus, textarea:focus { outline: 2px solid #bfdbfe; border-color: var(--brand); }
 textarea { min-height: 90px; resize: vertical; }

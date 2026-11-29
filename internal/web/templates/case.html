@@ -192,10 +192,53 @@
       </details>
     </section>
 
+    <section class="card" id="schedules">
+      <h2>Scheduled collection</h2>
+      <p class="small muted">Run lookups later, or repeat them daily or weekly, so changes are recorded while nobody is watching. Times are in {{tz}}. Runs pause while the case is closed.</p>
+      {{if $d.Schedules}}
+      <ul class="list mt10">
+        {{range $d.Schedules}}
+        <li>
+          <div class="item-head">
+            {{if .Active}}<span class="chip ok">Active</span>{{else}}<span class="chip closed">{{if eq .Frequency "once"}}{{if .LastRunAt}}Done{{else}}Paused{{end}}{{else}}Paused{{end}}</span>{{end}}
+            <b>{{.KindNames}}</b> <span class="mono small">{{.Target}}</span>
+            <span class="tiny right">{{.RunCount}} run{{if ne .RunCount 1}}s{{end}}</span>
+          </div>
+          <div class="small muted">{{if eq .Frequency "once"}}Once{{else}}{{.Describe}}{{end}}{{if and .Active .NextRunAt}} · next {{time .NextRunAt}}{{end}}{{if .LastRunAt}} · last {{time .LastRunAt}}{{if .LastStatus}} ({{.LastStatus}}){{end}}{{end}} · set up by {{.By}}</div>
+          <form method="post" action="{{$base}}/schedules/{{.ID}}" class="row-actions mt6">{{template "csrf" $u}}
+            <button class="btn sm" name="action" value="run">Run now</button>
+            {{if .Active}}<button class="btn sm" name="action" value="pause">Pause</button>{{else if ne .Frequency "once"}}<button class="btn sm" name="action" value="resume">Resume</button>{{end}}
+            <button class="btn sm danger" name="action" value="delete">Delete</button>
+          </form>
+        </li>
+        {{end}}
+      </ul>
+      {{end}}
+      <details class="bare mt12"{{if not $d.Schedules}} open{{end}}><summary class="small">Add a schedule</summary>
+        <form method="post" action="{{$base}}/schedules" class="mt10">{{template "csrf" $u}}
+          <div class="row-actions">
+            <label class="check"><input type="checkbox" name="kind" value="dns" checked> DNS</label>
+            <label class="check"><input type="checkbox" name="kind" value="rdap" checked> RDAP</label>
+            <label class="check"><input type="checkbox" name="kind" value="network"> Network context (IP)</label>
+            <label class="check"><input type="checkbox" name="kind" value="reputation"> Reputation (IPv4)</label>
+          </div>
+          <div class="fields mt10">
+            <div><label for="s-target">Target</label><input id="s-target" type="text" name="target" placeholder="{{with $d.LookupTarget}}{{.Value}}{{else}}domain or public IP{{end}}"></div>
+            <div><label for="s-freq">How often</label><select id="s-freq" name="frequency"><option value="daily">Every day</option><option value="weekly">Every week</option><option value="once">Once</option></select></div>
+            <div><label for="s-day">Day (weekly)</label><select id="s-day" name="weekday">{{range $i, $w := $d.Weekdays}}<option value="{{$i}}"{{if eq $i 1}} selected{{end}}>{{$w}}</option>{{end}}</select></div>
+            <div><label for="s-date">Date (once)</label><input id="s-date" type="date" name="date" min="{{$d.Today}}"></div>
+            <div><label for="s-time">Time</label><input id="s-time" type="time" name="time" value="09:00" required></div>
+          </div>
+          <button class="btn primary">Add schedule</button>
+          <span class="tiny">Leave the target blank to use the case's own target.</span>
+        </form>
+      </details>
+    </section>
+
     {{range $d.Lookups}}
     <section class="card">
       <h2><span>{{if eq .Kind "dns"}}DNS{{else if eq .Kind "rdap"}}RDAP{{else if eq .Kind "network"}}Network context{{else}}Reputation{{end}} · <span class="mono">{{.Target}}</span></span>
-        <span class="chip {{.Status}}">{{if eq .Status "running"}}Running{{else if eq .Status "done"}}Complete{{else}}Unavailable{{end}}</span>
+        <span class="chip {{.Status}}">{{if eq .Status "running"}}Running{{else if eq .Status "done"}}Complete{{else}}Unavailable{{end}}</span>{{if .Scheduled}}<span class="tag">scheduled</span>{{end}}
         <span class="right tiny"><time datetime="{{iso .StartedAt}}">{{time .StartedAt}}</time> · {{.By}}</span></h2>
       {{if eq .Status "failed"}}<p class="notice">{{.Error}}<br><span class="small">This is not a clean result.</span></p>{{end}}
       {{if eq .Status "done"}}{{template "lookupresult" .}}{{end}}

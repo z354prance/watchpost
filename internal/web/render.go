@@ -114,7 +114,11 @@ func (a *App) event(ctx context.Context, caseID int64, actor int64, action, deta
 	if caseID != 0 {
 		cid = caseID
 	}
-	if _, err := a.db().ExecContext(ctx, `INSERT INTO events (case_id, actor_id, action, detail) VALUES ($1,$2,$3,$4)`, cid, actor, action, detail); err != nil {
+	var who any
+	if actor != 0 {
+		who = actor
+	}
+	if _, err := a.db().ExecContext(ctx, `INSERT INTO events (case_id, actor_id, action, detail) VALUES ($1,$2,$3,$4)`, cid, who, action, detail); err != nil {
 		a.log.Printf("event: %v", err)
 	}
 }

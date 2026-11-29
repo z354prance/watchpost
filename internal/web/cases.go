@@ -227,6 +227,9 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 	data["Links"] = a.links(ctx, c.ID)
 	data["Files"] = a.files(ctx, c.ID)
 	data["Lookups"] = a.lookups(ctx, c.ID)
+	data["Schedules"] = a.schedules(ctx, c.ID)
+	data["Weekdays"] = weekdays
+	data["Today"] = a.today()
 	data["Analyses"] = a.emails(ctx, c.ID)
 	data["Decisions"] = a.decisions(ctx, c.ID)
 	data["Comms"] = a.communications(ctx, c.ID)

@@ -170,6 +170,7 @@ type Lookup struct {
 	By          string
 	StartedAt   time.Time
 	CompletedAt *time.Time
+	Scheduled   bool
 }
 
 type EmailRec struct {

@@ -12,12 +12,13 @@ Watchpost is the team's abuse-investigation workspace. It is a ground-up rebuild
 | **Notes** | Append-only investigator notes, `@mentions` (the part of a teammate's email before the `@`), and pinned key findings. |
 | **Evidence** | Uploads up to 50 MiB, stored byte-for-byte in Postgres with SHA-256. Duplicate files trigger a warning. A one-click integrity re-check is available. |
 | **Investigation** | Passive DNS, RDAP (via rdap.org), IP network context (Team Cymru) and IP email reputation (SpamCop, with resolver controls). Includes a URL inspector that never visits the link, and `.eml` / pasted-header analysis covering routing, authentication claims, links with mismatched text, and attachment hashes. |
+| **Scheduled collection** | Run DNS, RDAP, network-context or reputation lookups once at a set time, or every day or week, in the team time zone (daylight-saving aware). Results land on the case tagged *scheduled*. Runs are skipped while a case is closed, and late runs after downtime happen once, marked as late. Safe with several replicas: each due run is claimed once in Postgres. |
 | **Team workflow** | My work home, follow-ups, a month calendar, escalations, watched cases and a mention inbox. |
 | **Correspondence** | Email conversations kept with the case. Add `.eml` files you sent or received; each opens in a mail-style reading view, and replies join their conversation automatically (by `In-Reply-To`/`References`, then by subject). Every conversation has **Draft reply** (quotes the last message) and **Add a message** at the bottom. Letters are drafted from templates and letterhead and printed to PDF. Watchpost never sends email: send from your own mail, then **Record as sent**. A Sent Items copy added later attaches to the same entry. Includes reply reminders and a log for phone, web form and other non-email contact. |
 | **Exports** | Full case PDF report (including every conversation), complete ZIP (report, `case.json`, evidence and correspondence originals, sent letter PDFs, `SHA256SUMS`), and a selected-content PDF. All exports are kept with their hashes. |
 | **Admin** | Manage people (add, role, deactivate), templates, letterhead, and a searchable activity record. |
 
-Website screenshots and the built-in backup feature from AbuseDesk were left out on purpose. Vibe source-code apps can't run a sandboxed browser, and the Postgres add-on is durable across restarts and redeploys.
+Website screenshots (including scheduled ones) and the built-in backup feature from AbuseDesk were left out on purpose. Vibe source-code apps can't run a sandboxed browser, and the Postgres add-on is durable across restarts and redeploys.
 
 ## Deploy on Vibe (production)
 

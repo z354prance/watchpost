@@ -133,6 +133,8 @@ func (a *App) Start(ctx context.Context) {
 	db.ExecContext(ctx, `UPDATE lookups SET status='failed', error='Interrupted by a restart before it finished', completed_at=now() WHERE status='running'`)
 	db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < now()`)
 	a.dbPtr.Store(db)
+	a.bg.Add(1)
+	go a.runScheduler(a.bgCtx)
 	a.log.Printf("database ready; cache: %s", map[bool]string{true: "Dragonfly add-on", false: "in-memory"}[a.cache.Remote()])
 }
 
@@ -220,6 +222,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /cases/{ref}/evidence/verify", u(a.evidenceVerify))
 	mux.HandleFunc("POST /cases/{ref}/email", u(a.emailImport))
 	mux.HandleFunc("POST /cases/{ref}/lookups", u(a.lookupRun))
+	mux.HandleFunc("POST /cases/{ref}/schedules", u(a.scheduleCreate))
+	mux.HandleFunc("POST /cases/{ref}/schedules/{id}", u(a.scheduleAction))
 	mux.HandleFunc("POST /cases/{ref}/decisions", u(a.decisionCreate))
 	mux.HandleFunc("POST /cases/{ref}/close", u(a.caseClose))
 	mux.HandleFunc("POST /cases/{ref}/reopen", u(a.caseReopen))

@@ -13,7 +13,7 @@ import (
 )
 
 func (a *App) lookups(ctx context.Context, caseID int64) []Lookup {
-	rows, err := a.db().QueryContext(ctx, `SELECT l.id, l.kind, l.target, l.status, l.result, l.error, `+who("u")+`, l.started_at, l.completed_at
+	rows, err := a.db().QueryContext(ctx, `SELECT l.id, l.kind, l.target, l.status, l.result, l.error, `+who("u")+`, l.started_at, l.completed_at, l.schedule_id IS NOT NULL
 		FROM lookups l LEFT JOIN users u ON u.id=l.requested_by WHERE l.case_id=$1 ORDER BY l.started_at DESC LIMIT 200`, caseID)
 	if err != nil {
 		a.log.Print(err)
@@ -25,7 +25,7 @@ func (a *App) lookups(ctx context.Context, caseID int64) []Lookup {
 		var l Lookup
 		var raw []byte
 		var done any
-		rows.Scan(&l.ID, &l.Kind, &l.Target, &l.Status, &raw, &l.Error, &l.By, &l.StartedAt, &done)
+		rows.Scan(&l.ID, &l.Kind, &l.Target, &l.Status, &raw, &l.Error, &l.By, &l.StartedAt, &done, &l.Scheduled)
 		if t, ok := done.(time.Time); ok {
 			l.CompletedAt = &t
 		}
@@ -91,7 +91,7 @@ func (a *App) lookupRun(w http.ResponseWriter, r *http.Request, u *User) {
 		http.Redirect(w, r, dest, http.StatusSeeOther)
 		return
 	}
-	a.startLookups(c.ID, "domain", target.Value, u.ID, kinds)
+	a.startLookupsFor(c.ID, target.Value, u.ID, kinds, 0)
 	a.event(r.Context(), c.ID, u.ID, "lookup requested", strings.Join(kinds, ", ")+" for "+target.Value)
 	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
@@ -102,10 +102,30 @@ func (a *App) startLookups(caseID int64, kind, rawTarget string, userID int64, k
 	if err != nil {
 		return
 	}
+	a.startLookupsFor(caseID, target.Value, userID, kinds, 0)
+}
+
+// startLookupsFor runs lookups for a normalised domain or IP. scheduleID is
+// set when a collection schedule started the run.
+func (a *App) startLookupsFor(caseID int64, rawTarget string, userID int64, kinds []string, scheduleID int64) {
+	target, err := investigate.TargetFor("domain", rawTarget)
+	if err != nil {
+		return
+	}
+	var by, sched any
+	if userID != 0 {
+		by = userID
+	}
+	if scheduleID != 0 {
+		sched = scheduleID
+	}
 	for _, k := range kinds {
+		if (k == "network" || k == "reputation") && target.Kind != "ip" {
+			continue
+		}
 		var id int64
-		if err := a.db().QueryRow(`INSERT INTO lookups (case_id, kind, target, requested_by) VALUES ($1,$2,$3,$4) RETURNING id`,
-			caseID, k, target.Value, userID).Scan(&id); err != nil {
+		if err := a.db().QueryRow(`INSERT INTO lookups (case_id, kind, target, requested_by, schedule_id) VALUES ($1,$2,$3,$4,$5) RETURNING id`,
+			caseID, k, target.Value, by, sched).Scan(&id); err != nil {
 			a.log.Printf("lookup insert: %v", err)
 			continue
 		}
