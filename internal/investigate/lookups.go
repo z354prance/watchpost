@@ -120,7 +120,8 @@ func New() *Tools {
 	return &Tools{
 		Resolver: net.DefaultResolver,
 		HTTP: &http.Client{
-			Timeout: 20 * time.Second,
+			Timeout:   20 * time.Second,
+			Transport: PublicOnlyTransport(),
 			CheckRedirect: func(req *http.Request, via []*http.Request) error {
 				if len(via) >= 5 {
 					return errors.New("too many redirects")

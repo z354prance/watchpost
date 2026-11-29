@@ -57,9 +57,10 @@ func New(logger *log.Logger, version string) (*App, error) {
 		RedirectURI: strings.TrimSpace(os.Getenv("OIDC_REDIRECT_URI")),
 	})
 	a.secret = []byte(os.Getenv("SESSION_SECRET"))
-	a.devLogin = os.Getenv("WATCHPOST_DEV_LOGIN") == "true" && !a.oidc.Config().Configured()
+	a.appURL = strings.TrimRight(os.Getenv("APP_URL"), "/")
+	a.devLogin = os.Getenv("WATCHPOST_DEV_LOGIN") == "true" && !a.oidc.Config().Configured() && !strings.HasPrefix(a.appURL, "https://")
 	if a.devLogin {
-		logger.Printf("WARNING: development sign-in is enabled (no SSO configured). Never use this setting on Vibe.")
+		logger.Printf("WARNING: development sign-in is on. It only answers requests from this machine. Never set WATCHPOST_DEV_LOGIN on a deployed app.")
 	}
 	if a.oidc.Config().Configured() && len(a.secret) < 32 {
 		logger.Printf("SESSION_SECRET is missing or shorter than 32 characters; sign-in is disabled until it is set")
@@ -68,7 +69,6 @@ func New(logger *log.Logger, version string) (*App, error) {
 		a.secret = []byte(auth.RandomToken(32))
 	}
 	a.owners = emailSet(os.Getenv("OWNER_EMAILS"))
-	a.appURL = strings.TrimRight(os.Getenv("APP_URL"), "/")
 	tzName := os.Getenv("TEAM_TIMEZONE")
 	if tzName == "" {
 		tzName = "UTC"
@@ -335,6 +335,9 @@ func (a *App) secure(h http.Handler) http.Handler {
 		hd.Set("X-Content-Type-Options", "nosniff")
 		hd.Set("Referrer-Policy", "same-origin")
 		hd.Set("X-Frame-Options", "SAMEORIGIN")
+		if a.secureCookies(r) {
+			hd.Set("Strict-Transport-Security", "max-age=31536000")
+		}
 		hd.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'self'; form-action 'self' "+a.formActionExtra()+"; base-uri 'none'; object-src 'none'")
 		defer func() {
 			if rec := recover(); rec != nil {

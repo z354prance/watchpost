@@ -17,5 +17,7 @@ Code conventions:
 - Every state-changing handler sits behind `a.user(...)`, which checks the session and CSRF. Admin-only handlers also go through `a.admin(...)`.
 - Record meaningful changes with `a.event(...)`. Notes, decisions and events are insert-only.
 - No inline `<script>` or `style=""`, because the CSP blocks them. Add classes to `internal/web/static/app.css`.
+- Outbound requests whose address a user can influence (personal AI base URLs, RDAP redirects) must use `investigate.PublicOnlyTransport()` so they can't reach internal services.
+- Redirect targets from requests go through `safeNext`. Development sign-in only answers direct requests from the same machine.
 - Lookups must stay passive and must report failure as "unavailable", never as a clean result.
 - Run `go vet ./... && go test ./...` before pushing.

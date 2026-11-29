@@ -10,7 +10,9 @@ import (
 	"encoding/hex"
 	"errors"
 	"html"
+	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -77,6 +79,8 @@ func (a *App) user(h handler) http.HandlerFunc {
 			http.Error(w, "Sign in required.", http.StatusUnauthorized)
 			return
 		}
+		// Case data shouldn't be kept in shared or browser caches.
+		w.Header().Set("Cache-Control", "private, no-store")
 		if r.Method == http.MethodPost {
 			r.Body = http.MaxBytesReader(w, r.Body, 60<<20)
 			sent := r.Header.Get("X-CSRF-Token")
@@ -184,8 +188,20 @@ func (a *App) sign(v string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
+// safeNext only allows a path on this site. Browsers drop tabs and newlines
+// from URLs and treat backslashes as slashes, so "/\t/evil.example" or
+// "/\\evil.example" would otherwise become a redirect to another site.
 func safeNext(next string) string {
-	if next == "" || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "//") || strings.HasPrefix(next, "/\\") || strings.HasPrefix(next, "/auth/") {
+	if next == "" || len(next) > 2000 || !strings.HasPrefix(next, "/") || strings.HasPrefix(next, "/auth/") {
+		return "/"
+	}
+	for _, r := range next {
+		if r < 0x20 || r == 0x7f || r == '\\' {
+			return "/"
+		}
+	}
+	u, err := url.Parse(next)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil || strings.HasPrefix(next, "//") {
 		return "/"
 	}
 	return next
@@ -277,8 +293,25 @@ func (a *App) logout(w http.ResponseWriter, r *http.Request) {
 
 // Development sign-in exists only for running Watchpost on a laptop without
 // SSO. It is refused whenever OIDC settings are present.
+// devLocal reports whether a request came straight from this machine, not
+// through a proxy. Development sign-in is refused otherwise, so a stray
+// WATCHPOST_DEV_LOGIN on a deployed copy can't let anyone in.
+func devLocal(r *http.Request) bool {
+	for _, h := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded", "X-Real-Ip"} {
+		if r.Header.Get(h) != "" {
+			return false
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip, err := netip.ParseAddr(host)
+	return err == nil && ip.Unmap().IsLoopback()
+}
+
 func (a *App) devLoginPage(w http.ResponseWriter, r *http.Request) {
-	if !a.devLogin {
+	if !a.devLogin || !devLocal(r) {
 		http.NotFound(w, r)
 		return
 	}
@@ -286,7 +319,7 @@ func (a *App) devLoginPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) devLoginSubmit(w http.ResponseWriter, r *http.Request) {
-	if !a.devLogin {
+	if !a.devLogin || !devLocal(r) {
 		http.NotFound(w, r)
 		return
 	}

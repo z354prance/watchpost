@@ -76,6 +76,7 @@ Both kinds of key can be used together. A person's own key is used first; otherw
 - **Company key**: add the provider's API key as the `AI_API_KEY` secret, redeploy, then choose the provider, model and who may use it under **Admin → AI**.
 - **Personal keys**: add an `AI_ENCRYPTION_KEY` secret of at least 32 random characters (generate it like `SESSION_SECRET`). People can then add their own key on their **Account** page. Keys are encrypted with AES-256-GCM and never shown again. Changing `AI_ENCRYPTION_KEY` makes saved personal keys unreadable, so people would need to re-enter them.
 - Vibe may need to allow outbound traffic to the provider's host (for example `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, or your OpenRouter or Azure endpoint). If it's blocked, the assistant says it couldn't reach the provider.
+- A personal base URL must be `https://` and point to a public address; Watchpost refuses to send requests from personal settings to private, loopback, link-local or internal hosts. Only the administrator's company setting may point at an internal gateway.
 - Watchpost records that a request was made (who, which case, model, success) but not the prompt or reply.
 
 ### Optional: ICANN document import

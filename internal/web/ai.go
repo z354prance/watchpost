@@ -1,6 +1,7 @@
 package web
 
 import (
+	"github.com/z354prance/watchpost/internal/investigate"
 	"bytes"
 	"context"
 	"crypto/aes"
@@ -127,6 +128,10 @@ func (a *App) aiAvailable(ctx context.Context, u *User) bool {
 
 var aiClient = &http.Client{Timeout: 90 * time.Second}
 
+// aiPublicClient is used for personal settings: anyone can enter a base URL
+// there, so it may only reach public addresses (no internal services).
+var aiPublicClient = &http.Client{Timeout: 90 * time.Second, Transport: investigate.PublicOnlyTransport()}
+
 // complete sends one system + user message and returns the text reply.
 func complete(ctx context.Context, cfg AIConfig, system, user string, jsonMode bool) (string, error) {
 	if cfg.Model == "" {
@@ -188,7 +193,17 @@ func complete(ctx context.Context, cfg AIConfig, system, user string, jsonMode b
 		return "", err
 	}
 	req.Header = hdr
-	resp, err := aiClient.Do(req)
+	client := aiClient
+	if cfg.Source == "personal" {
+		if req.URL.Scheme != "https" {
+			return "", errors.New("personal AI settings must use an https:// base URL")
+		}
+		if err := investigate.CheckPublicHost(ctx, req.URL.Hostname()); err != nil {
+			return "", errors.New("the base URL must point to a public AI service, not a private or internal address")
+		}
+		client = aiPublicClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("could not reach the AI provider (%s). If this runs on Vibe, the provider may need to be allowed for outbound traffic", hostOf(endpoint))
 	}
@@ -576,8 +591,13 @@ func (a *App) saveUserAI(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	if base != "" {
-		if pu, err := url.Parse(base); err != nil || (pu.Scheme != "https" && pu.Scheme != "http") {
-			flashErr(w, "The base URL must start with https://.")
+		pu, err := url.Parse(base)
+		if err != nil || pu.Scheme != "https" || pu.Host == "" || pu.User != nil {
+			flashErr(w, "The base URL must be a full https:// address.")
+			return
+		}
+		if err := investigate.CheckPublicHost(ctx, pu.Hostname()); err != nil {
+			flashErr(w, "The base URL must point to a public AI service, not a private or internal address.")
 			return
 		}
 	}
@@ -634,6 +654,13 @@ func (a *App) adminAISave(w http.ResponseWriter, r *http.Request, u *User) {
 	p := r.FormValue("provider")
 	if !providerKnown(p) {
 		p = "openai"
+	}
+	if b := strings.TrimSpace(r.FormValue("base_url")); b != "" {
+		if pu, err := url.Parse(b); err != nil || (pu.Scheme != "https" && pu.Scheme != "http") || pu.Host == "" || pu.User != nil {
+			flashErr(w, "The base URL must be a full https:// address.")
+			http.Redirect(w, r, "/admin/ai", http.StatusSeeOther)
+			return
+		}
 	}
 	s := AISettings{Enabled: r.FormValue("enabled") == "on", Provider: p, BaseURL: strings.TrimSpace(r.FormValue("base_url")),
 		Model: clip(strings.TrimSpace(r.FormValue("model")), 200), Everyone: r.FormValue("access") == "everyone"}

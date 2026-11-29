@@ -523,9 +523,9 @@ func (a *App) caseZIP(ctx context.Context, s snapshot) ([]byte, error) {
 			return nil, fmt.Errorf("evidence %q no longer matches its recorded SHA-256; export stopped", name)
 		}
 		dir := map[string]string{"evidence": "evidence/", "email": "email/", "correspondence": "correspondence/"}[kind]
-		path := fmt.Sprintf("%s%d-%s", dir, id, name)
+		path := fmt.Sprintf("%s%d-%s", dir, id, cleanName(name))
 		if used[path] {
-			path = fmt.Sprintf("%s%d-%d-%s", dir, id, len(used), name)
+			path = fmt.Sprintf("%s%d-%d-%s", dir, id, len(used), cleanName(name))
 		}
 		used[path] = true
 		if err := add(path, data, at); err != nil {
@@ -652,7 +652,7 @@ func (a *App) selectedZIP(ctx context.Context, c *Case, report []byte, ids map[s
 		if total > 100<<20 {
 			return nil, fmt.Errorf("selected originals are limited to 100 MiB in total")
 		}
-		path := fmt.Sprintf("originals/%s-%s", idStr, name)
+		path := fmt.Sprintf("originals/%d-%s", formID(idStr), cleanName(name))
 		add(path, data)
 		manifest = append(manifest, entry{path, name, sum, by, int64(len(data)), at})
 	}
