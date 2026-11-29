@@ -92,6 +92,59 @@
     });
   });
 
+  // Live case activity: new notes appear in place; other people's changes
+  // show a small bar with a reload button. Polls only while the tab is visible.
+  var live = document.getElementById("live");
+  if (live) {
+    var since = { event: live.getAttribute("data-event"), note: live.getAttribute("data-note") };
+    var pending = 0, stopped = false, timer = null;
+    var bar = document.createElement("div");
+    bar.className = "live-bar"; bar.hidden = true; bar.setAttribute("role", "status");
+    var msg = document.createElement("span");
+    var reload = document.createElement("button");
+    reload.type = "button"; reload.className = "btn sm primary"; reload.textContent = "Reload";
+    reload.onclick = function () { location.reload(); };
+    var close = document.createElement("button");
+    close.type = "button"; close.className = "linkbtn tiny"; close.textContent = "Dismiss";
+    close.onclick = function () { bar.hidden = true; pending = 0; };
+    bar.appendChild(msg); bar.appendChild(reload); bar.appendChild(close);
+    document.body.appendChild(bar);
+    var poll = function () {
+      clearTimeout(timer);
+      if (stopped) return;
+      if (document.hidden) { timer = setTimeout(poll, 15000); return; }
+      fetch(live.getAttribute("data-url") + "?event=" + since.event + "&note=" + since.note, { credentials: "same-origin" })
+        .then(function (r) { if (!r.ok) { stopped = true; throw 0; } return r.json(); })
+        .then(function (d) {
+          since.event = d.event; since.note = d.note;
+          var feed = document.querySelector(".feed");
+          if (d.notes && feed) {
+            var empty = feed.querySelector(".empty");
+            if (empty) empty.remove();
+            var tmp = document.createElement("div");
+            tmp.innerHTML = d.notes;
+            while (tmp.firstElementChild) {
+              var el = tmp.firstElementChild;
+              if (!feed.querySelector('[data-note-id="' + el.getAttribute("data-note-id") + '"]')) {
+                el.classList.add("fresh");
+                feed.appendChild(el);
+              } else { el.remove(); }
+            }
+          }
+          if (d.updates && d.updates.length) {
+            pending += d.updates.length;
+            var last = d.updates[d.updates.length - 1];
+            msg.textContent = last.who + ": " + last.action + " (" + last.at + ")" + (pending > 1 ? " and " + (pending - 1) + " more" : "") + ". ";
+            bar.hidden = false;
+          }
+        })
+        .catch(function () {})
+        .then(function () { if (!stopped) timer = setTimeout(poll, 15000); });
+    };
+    timer = setTimeout(poll, 15000);
+    document.addEventListener("visibilitychange", function () { if (!document.hidden) poll(); });
+  }
+
   // "/" focuses search.
   document.addEventListener("keydown", function (e) {
     if (e.key === "/" && !e.target.closest("input, textarea, select")) {

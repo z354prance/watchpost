@@ -545,6 +545,20 @@ func (a *App) caseZIP(ctx context.Context, s snapshot) ([]byte, error) {
 		}
 		lrows.Close()
 	}
+	// The exact policy wording each decision cited.
+	if prows, err := a.db().QueryContext(ctx, `SELECT DISTINCT v.library_id, v.version, v.title, v.body, v.created_at FROM decision_citations dc
+		JOIN decisions d ON d.id=dc.decision_id JOIN library_versions v ON v.library_id=dc.library_id AND v.version=dc.version
+		WHERE d.case_id=$1 ORDER BY v.library_id, v.version`, s.Case.ID); err == nil {
+		for prows.Next() {
+			var lid int64
+			var ver int
+			var title, body string
+			var at time.Time
+			prows.Scan(&lid, &ver, &title, &body, &at)
+			add(fmt.Sprintf("policies/policy-%d-v%d.txt", lid, ver), []byte(fmt.Sprintf("%s\nVersion %d, saved %s\n\n%s\n", title, ver, at.Format(time.RFC3339), body)), at)
+		}
+		prows.Close()
+	}
 	readme := fmt.Sprintf(`Case export: %s
 Exported %s by %s
 
@@ -554,6 +568,7 @@ evidence/     Original uploaded files, byte-for-byte as uploaded.
 email/        Original email messages imported for analysis.
 correspondence/  Original .eml files of emails sent and replies received.
 letters/      The exact PDFs recorded when letters were marked as sent.
+policies/     The exact text of each policy version cited in a decision.
 SHA256SUMS    SHA-256 of every file above. Check with: sha256sum -c SHA256SUMS
 
 Original files are untrusted. Do not open attachments or follow links from

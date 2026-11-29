@@ -35,6 +35,7 @@
   <a href="{{$base}}?tab=exports" class="{{if eq $d.Tab "exports"}}on{{end}}">Exports<span class="n">{{len $d.Exports}}</span></a>
   <a href="{{$base}}?tab=activity" class="{{if eq $d.Tab "activity"}}on{{end}}">Activity</a>
 </nav>
+<div id="live" hidden data-url="{{$base}}/live" data-event="{{$d.LastEvent}}" data-note="{{$d.LastNote}}"></div>
 <nav class="phonebar" aria-label="Case actions">
   <a href="{{$base}}#latest">Note</a><a href="{{$base}}?tab=investigation">Look up</a><a href="{{$base}}?tab=evidence">Evidence</a>
   {{if $d.AI}}<a href="{{$base}}/assistant">Assistant</a>{{else}}<a href="{{$base}}?tab=correspondence">Letters</a>{{end}}
@@ -105,16 +106,7 @@
     <section class="card">
       <h2>Notes</h2>
       <div class="feed">
-        {{range $d.Notes}}
-        <div class="msg{{if .Pinned}} pinned{{end}}">
-          <div class="avatar">{{initials .Author}}</div>
-          <div class="bubble">
-            <div class="meta"><b>{{.Author}}</b><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time>
-              <form class="right" method="post" action="{{$base}}/notes/{{.ID}}/pin">{{template "csrf" $u}}<button class="linkbtn tiny">{{if .Pinned}}Unpin{{else}}Pin as key finding{{end}}</button></form></div>
-            <div class="body">{{.Body}}</div>
-          </div>
-        </div>
-        {{else}}<p class="empty">No notes yet. Record what you find as you go; notes can't be edited later, so they form a reliable trail.</p>{{end}}
+        {{range $d.Notes}}{{template "noteitem" (dict "N" . "Base" $base "U" $u)}}{{else}}<p class="empty">No notes yet. Record what you find as you go; notes can't be edited later, so they form a reliable trail.</p>{{end}}
       </div>
       <form id="latest" class="composer" method="post" action="{{$base}}/notes" data-guard>
         {{template "csrf" $u}}
@@ -546,11 +538,12 @@
       <h2>Draft a letter</h2>
       <form method="post" action="{{$base}}/letters">{{template "csrf" $u}}
         <div class="field"><label for="tpl">Template</label><select id="tpl" name="template"><option value="">Blank letter</option>{{range $d.Templates}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></div>
+        {{if gt (len $d.Letterheads) 1}}<div class="field"><label for="lhd">Letterhead</label><select id="lhd" name="letterhead"><option value="0">The template's letterhead</option>{{range $d.Letterheads}}<option value="{{.ID}}">{{.Name}}{{if .IsDefault}} (default){{end}}</option>{{end}}</select></div>{{end}}
         <div class="field"><label for="rcpt">Recipient</label><input id="rcpt" type="text" name="recipient" placeholder="abuse@provider.example"></div>
         <button class="btn primary">Create draft</button>
       </form>
       <p class="tiny mt10">Write it here, send it from your own mail, then record it as sent. The PDF is kept and added to the conversation.</p>
-      {{if $u.IsAdmin}}<p class="tiny mt8"><a href="/admin/templates">Manage templates</a> · <a href="/admin/letterhead">Letterhead</a></p>{{end}}
+      {{if $u.IsAdmin}}<p class="tiny mt8"><a href="/admin/templates">Manage templates</a> · <a href="/admin/letterhead">Letterheads</a></p>{{end}}
     </section>
     <section class="card">
       <h2>Log other contact</h2>
@@ -583,7 +576,7 @@
       {{range $d.Decisions}}
       <li><div class="item-head"><span class="chip {{if eq .Category "Closure"}}closed{{else}}new{{end}} plain">{{.Category}}</span><b>{{.Author}}</b><span class="tiny right"><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></span></div>
         <div class="u12">{{.Rationale}}</div>
-        {{with index $d.Citations .ID}}<div class="small mt6">Cites: {{range $i, $ci := .}}{{if $i}}, {{end}}<a href="/library?open={{$ci.LibraryID}}">{{$ci.Title}}</a> <span class="tiny">v{{$ci.Version}}</span>{{end}}</div>{{end}}
+        {{with index $d.Citations .ID}}<div class="small mt6">Cites: {{range $i, $ci := .}}{{if $i}}, {{end}}<a href="/library?open={{$ci.LibraryID}}&amp;v={{$ci.Version}}#open">{{$ci.Title}}</a> <span class="tiny">v{{$ci.Version}}</span>{{end}}</div>{{end}}
         {{$did := .ID}}{{$author := .Author}}
         {{range $d.Reviews}}{{if eq .DecisionID $did}}
           <div class="review small mt6">{{if eq .Status "requested"}}<span class="chip waiting">Review requested</span>{{else if eq .Status "approved"}}<span class="chip ok">Signed off</span>{{else if eq .Status "concerns"}}<span class="chip bad">Concerns raised</span>{{else}}<span class="chip closed">Cancelled</span>{{end}}
@@ -707,9 +700,9 @@
 {{if $u.IsAdmin}}
 <section class="card u18">
   <h2>Delete case</h2>
-  <p class="small muted">Permanently removes {{$c.Ref}} and every note, file, lookup, letter and export on it. This can't be undone; export it first if you need a record.</p>
-  <form method="post" action="{{$base}}/delete" class="inline maxw420" data-confirm="Permanently delete {{$c.Ref}}?">{{template "csrf" $u}}
-    <input type="text" name="confirm" placeholder="Type {{$c.Ref}} to confirm" aria-label="Confirm reference" required><button class="btn danger">Delete</button></form>
+  <p class="small muted">Moves {{$c.Ref}} to the recycle bin with everything on it. It disappears from lists, searches and schedules, and an administrator can restore it for 30 days. After that it is removed for good.</p>
+  <form method="post" action="{{$base}}/delete" class="inline maxw520" data-confirm="Move {{$c.Ref}} to the recycle bin?">{{template "csrf" $u}}
+    <input type="text" name="reason" placeholder="Reason (optional)" aria-label="Reason"><button class="btn danger">Move to recycle bin</button></form>
 </section>
 {{end}}
 {{end}}

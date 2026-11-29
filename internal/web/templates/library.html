@@ -4,13 +4,32 @@
   {{if $u.IsAdmin}}<a class="btn primary" href="/library?edit=new">New entry</a>{{end}}</div>
 <div class="grid main-side">
   <div class="stack">
-    {{with $d.Open}}
+    {{with $d.Open}}{{$o := .}}
     <section class="card" id="open">
+      {{with $d.Old}}
+      <p class="notice info mb14">You're reading <b>version {{.Version}}</b> from {{date .CreatedAt}}. The current version is {{$o.Version}}. <a href="/library?open={{$o.ID}}#open">Show the current text</a></p>
+      <h2>{{.Title}} <span class="tag">{{.Category}}</span><span class="tiny">version {{.Version}}</span></h2>
+      {{if .Note}}<p class="small muted">{{.Note}} · {{.By}}</p>{{end}}
+      <div class="pre policy-text">{{.Body}}</div>
+      {{if $d.Diff}}<details class="mt12"><summary class="small"><b>Changes from version {{.Version}} to the current version</b></summary>
+        <div class="diff mono small mt8">{{range $d.Diff}}<div class="dl{{if eq .Op "+"}} ins{{else if eq .Op "-"}} del{{else if eq .Op "…"}} gap{{end}}">{{if eq .Op "…"}}…{{else}}{{if .Op}}{{.Op}} {{else}}&nbsp; {{end}}{{.Text}}{{end}}</div>{{end}}</div></details>{{end}}
+      {{if $u.IsAdmin}}<form method="post" action="/library" class="mt12" data-confirm="Make the text of version {{.Version}} current again? It's saved as a new version.">{{template "csrf" $u}}<input type="hidden" name="action" value="restore"><input type="hidden" name="id" value="{{$o.ID}}"><input type="hidden" name="version" value="{{.Version}}"><button class="btn sm">Restore this version</button></form>{{end}}
+      {{else}}
       <h2>{{.Title}} <span class="tag">{{.Category}}</span><span class="tiny">version {{.Version}}</span>{{if $u.IsAdmin}}<a class="right small" href="/library?edit={{.ID}}">Edit</a>{{end}}</h2>
       {{if .SourceURL}}<p class="small"><a href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">{{.SourceURL}} ↗</a></p>{{end}}
+      {{if .HasDoc}}<p class="small">Official {{if eq .DocType "application/pdf"}}PDF{{else}}page{{end}} retrieved {{if .RetrievedAt}}{{time .RetrievedAt}}{{end}} · <a href="/library/{{.ID}}/document">Download the original</a> <span class="tiny mono">SHA-256 {{short .DocSHA 16}}</span></p>{{end}}
       <div class="pre policy-text">{{.Body}}</div>
       <p class="tiny mt10">Updated {{time .UpdatedAt}}{{if .By}} by {{.By}}{{end}} · linked to {{.Cases}} case(s)</p>
+      {{end}}
     </section>
+    {{if gt (len $d.Versions) 1}}
+    <section class="card">
+      <h2>Versions</h2>
+      <ul class="list small">{{range $d.Versions}}<li class="item-head"><span>{{if eq .Version $o.Version}}<b>Version {{.Version}}</b> <span class="chip ok plain">Current</span>{{else}}<a href="/library?open={{$o.ID}}&amp;v={{.Version}}#open">Version {{.Version}}</a>{{end}}
+        <span class="muted">{{if .Note}} · {{.Note}}{{end}}</span></span><span class="right tiny nowrap">{{.By}} · {{date .CreatedAt}}</span></li>{{end}}</ul>
+      <p class="tiny mt8">Decisions link to the version they cited, so you can always read the exact wording they relied on.</p>
+    </section>
+    {{end}}
     {{end}}
     <form method="get" action="/library" class="inline maxw520"><input type="search" name="q" value="{{$d.Q}}" placeholder="Search titles and text" aria-label="Search the library"><button class="btn">Search</button></form>
     <section class="card flush">
@@ -28,9 +47,22 @@
       <div class="field"><label for="lc">Category</label><select id="lc" name="category">{{range $d.Categories}}<option{{if eq . $e.Category}} selected{{end}}>{{.}}</option>{{end}}</select></div>
       <div class="field"><label for="lu">Source link (optional)</label><input id="lu" type="text" name="source_url" value="{{.SourceURL}}" placeholder="https://…"></div>
       <div class="field"><label for="lb">Text</label><textarea id="lb" name="body" class="tall" required>{{.Body}}</textarea><div class="hint">Changing the text creates a new version. Decisions keep citing the version they used.</div></div>
+      {{if .ID}}<div class="field"><label for="ln">What changed? (optional)</label><input id="ln" type="text" name="note" placeholder="Shown in the version list"></div>{{end}}
       <label class="check"><input type="checkbox" name="active"{{if .Active}} checked{{end}}> Available to link and cite</label>
       <button class="btn primary mt12">Save</button>
     </form>
+    {{end}}
+    {{if $d.Official}}
+    <section class="card">
+      <h2>Official ICANN documents</h2>
+      <p class="small muted">Fetched only from these fixed icann.org addresses. Each import keeps the original file and its SHA-256, and a changed document becomes a new version.</p>
+      <ul class="list small mt10">{{range $d.Official}}
+        <li><div class="item-head"><span>{{if .LibraryID}}<a href="/library?open={{.LibraryID}}#open">{{.Title}}</a>{{else}}{{.Title}}{{end}}</span>
+          <form class="right" method="post" action="/library/import">{{template "csrf" $u}}<input type="hidden" name="key" value="{{.Key}}"><button class="btn sm">{{if .LibraryID}}Check for update{{else}}Import{{end}}</button></form></div>
+          <div class="tiny">{{.About}}{{if .RetrievedAt}} · v{{.Version}}, checked {{ago .RetrievedAt}}{{end}}</div></li>{{end}}</ul>
+      <form method="post" action="/library/import" class="mt10">{{template "csrf" $u}}<input type="hidden" name="key" value="missing"><button class="btn sm">Import all missing</button></form>
+      <p class="tiny mt8">On Vibe, outbound traffic to icann.org may need to be allowed.</p>
+    </section>
     {{end}}
     <section class="card"><h2>How it's used</h2><ul class="list small"><li>Link an entry to a case on its Decisions tab, with a note on why it applies.</li><li>When recording a decision, tick the linked entries it rests on. The citation keeps the version number.</li><li>The assistant can suggest which entries fit a case.</li></ul></section>
   </aside>

@@ -13,6 +13,7 @@ Watchpost ships to the **Vibe Apps Platform** with the standard source-code setu
 Code conventions:
 - Standard library first. The only dependency is `lib/pq`, vendored in `vendor/`. Run `go mod vendor` if you change dependencies.
 - Schema changes are new files in `internal/store/migrations/NNN_name.sql`. Never edit an applied migration.
+- Cases live in the table `case_rows`; `cases` is a view of the ones not in the recycle bin, so ordinary queries skip deleted cases. A view's column list is fixed when it's created: after adding columns to `case_rows`, `DROP VIEW cases; CREATE VIEW cases AS SELECT * FROM case_rows WHERE deleted_at IS NULL;` in the same migration. Only the recycle bin code should touch `case_rows` directly.
 - Every state-changing handler sits behind `a.user(...)`, which checks the session and CSRF. Admin-only handlers also go through `a.admin(...)`.
 - Record meaningful changes with `a.event(...)`. Notes, decisions and events are insert-only.
 - No inline `<script>` or `style=""`, because the CSP blocks them. Add classes to `internal/web/static/app.css`.

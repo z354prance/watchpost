@@ -266,6 +266,10 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 	people, _ := a.people(ctx, true)
 	data["People"] = people
 	data["Notes"] = a.notes(ctx, c.ID, u.ID)
+	var lastEvent, lastNote int64
+	a.db().QueryRowContext(ctx, `SELECT COALESCE(max(id),0) FROM events WHERE case_id=$1`, c.ID).Scan(&lastEvent)
+	a.db().QueryRowContext(ctx, `SELECT COALESCE(max(id),0) FROM notes WHERE case_id=$1`, c.ID).Scan(&lastNote)
+	data["LastEvent"], data["LastNote"] = lastEvent, lastNote
 	data["Followups"] = a.followups(ctx, "WHERE f.case_id=$1 ORDER BY f.done_at IS NOT NULL, f.due_on", c.ID)
 	data["Escalations"] = a.escalations(ctx, "WHERE e.case_id=$1 ORDER BY e.status, e.created_at DESC", c.ID)
 	data["Links"] = a.links(ctx, c.ID)
@@ -287,6 +291,7 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	if tab == "correspondence" {
 		data["Templates"] = a.templates(ctx, true)
+		data["Letterheads"] = a.letterheads(ctx, true)
 	}
 	running := false
 	for _, l := range data["Lookups"].([]Lookup) {
@@ -644,25 +649,6 @@ func (a *App) linkRemove(w http.ResponseWriter, r *http.Request, u *User) {
 		a.event(r.Context(), other.ID, u.ID, "unlinked", c.Ref)
 	}
 	http.Redirect(w, r, caseURL(c, ""), http.StatusSeeOther)
-}
-
-func (a *App) caseDelete(w http.ResponseWriter, r *http.Request, u *User) {
-	c := a.caseFor(w, r, u)
-	if c == nil {
-		return
-	}
-	if strings.TrimSpace(strings.ToUpper(r.FormValue("confirm"))) != c.Ref {
-		flashErr(w, "Type the case reference exactly to delete it.")
-		http.Redirect(w, r, caseURL(c, "activity"), http.StatusSeeOther)
-		return
-	}
-	if _, err := a.db().ExecContext(r.Context(), `DELETE FROM cases WHERE id=$1`, c.ID); err != nil {
-		a.fail(w, err)
-		return
-	}
-	a.event(r.Context(), 0, u.ID, "deleted case", c.Ref+" · "+c.Title)
-	flash(w, c.Ref+" and all of its records were permanently deleted.")
-	http.Redirect(w, r, "/cases", http.StatusSeeOther)
 }
 
 func (a *App) decisions(ctx context.Context, caseID int64) []Decision {

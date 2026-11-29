@@ -253,8 +253,13 @@ func (a *App) runScheduler(ctx context.Context) {
 	defer a.bg.Done()
 	tick := time.NewTicker(30 * time.Second)
 	defer tick.Stop()
+	var lastPurge time.Time
 	for {
 		a.runDueSchedules(ctx)
+		if time.Since(lastPurge) > time.Hour {
+			a.purgeBin(ctx)
+			lastPurge = time.Now()
+		}
 		select {
 		case <-ctx.Done():
 			return

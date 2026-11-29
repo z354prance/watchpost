@@ -1,0 +1,26 @@
+{{define "content"}}
+{{$d := .Data}}
+{{template "adminnav" $d.Admin}}
+<div class="stats">
+  <div class="stat"><b>{{bytes $d.DBSize}}</b><span>Whole database</span></div>
+  <div class="stat"><b>{{bytes $d.Stored}}</b><span>Stored files and results</span></div>
+</div>
+<div class="grid main-side">
+  <section class="card flush">
+    <table>
+      <thead><tr><th>What</th><th>Items</th><th>Size</th></tr></thead>
+      <tbody>{{range $d.Rows}}<tr><td><b>{{.Label}}</b>{{if .Note}}<div class="small muted">{{.Note}}</div>{{end}}</td><td>{{.Count}}</td><td class="nowrap">{{bytes .Bytes}}</td></tr>{{end}}</tbody>
+    </table>
+  </section>
+  <aside class="stack">
+    <section class="card"><h2>Largest cases</h2>
+      <ul class="list small">{{range $d.Top}}<li class="item-head"><span><a href="/cases/{{.Ref}}?tab=evidence">{{.Ref}}</a> {{short .Title 40}}</span><span class="right nowrap">{{bytes .Bytes}}</span></li>{{else}}<li class="empty">No files stored yet.</li>{{end}}</ul></section>
+    <section class="card"><h2>Freeing space</h2>
+      <ul class="list small">
+        <li>Empty the <a href="/admin/bin">recycle bin</a>, or wait: deleted cases are removed after 30 days.</li>
+        <li>Archive old <a href="/admin/activity">activity</a> into a download.</li>
+        <li>The whole-database figure includes indexes and space Postgres hasn't reused yet, so it shrinks more slowly than the rows above.</li>
+      </ul></section>
+  </aside>
+</div>
+{{end}}

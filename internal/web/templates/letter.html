@@ -13,6 +13,7 @@
   {{if eq $l.Status "draft"}}
     <form method="post" action="{{$base}}" class="card" data-guard>{{template "csrf" $u}}
       {{if $d.Prompts}}<p class="notice mb14">This draft still contains [bracketed prompts]. Replace them before sending.</p>{{end}}
+      {{if gt (len $d.Letterheads) 1}}<div class="field"><label for="lhs">Letterhead</label><select id="lhs" name="letterhead">{{range $d.Letterheads}}<option value="{{.ID}}"{{if eq .ID $lh.ID}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>{{end}}
       <div class="field"><label for="recipient">Recipient</label><input id="recipient" name="recipient" type="text" value="{{$l.Recipient}}"></div>
       <div class="field"><label for="subject">Subject</label><input id="subject" name="subject" type="text" value="{{$l.Subject}}"></div>
       <div class="field"><label for="body">Letter</label><textarea id="body" name="body" class="tall">{{$l.Body}}</textarea></div>
@@ -26,14 +27,14 @@
       {{if .Notes}}<p class="small muted">{{.Notes}}</p>{{end}}
       <p class="mt10"><b>{{.Subject}}</b></p>
       <div class="pre small preview">{{.Body}}</div>
-      <form method="post" action="{{$base}}" class="row-actions mt10">{{template "csrf" $u}}<input type="hidden" name="recipient" value="{{$l.Recipient}}"><input type="hidden" name="subject" value="{{.Subject}}"><input type="hidden" name="body" value="{{.Body}}">
+      <form method="post" action="{{$base}}" class="row-actions mt10">{{template "csrf" $u}}<input type="hidden" name="recipient" value="{{$l.Recipient}}"><input type="hidden" name="letterhead" value="{{$lh.ID}}"><input type="hidden" name="subject" value="{{.Subject}}"><input type="hidden" name="body" value="{{.Body}}">
         <button class="btn primary">Use this text</button><a class="btn ghost" href="{{$base}}">Keep mine</a></form>
       <p class="tiny mt8">Using it replaces the saved draft; check every fact before sending.</p>
     </section>
     {{end}}{{end}}
   {{else}}
     <div class="paper">
-      <div class="lh">{{if $lh.HasLogo}}<img src="/letterhead/logo" alt="">{{end}}<div><b>{{$lh.OrgName}}</b></div><div class="small muted pre">{{$lh.Address}}</div></div>
+      <div class="lh">{{if $lh.HasLogo}}<img src="/letterheads/{{$lh.ID}}/logo" alt="">{{end}}<div><b>{{$lh.OrgName}}</b></div><div class="small muted pre">{{$lh.Address}}</div></div>
       <hr>
       <p class="small muted">To: {{$l.Recipient}} · Reference {{$c.Ref}} · {{time $l.SentAt}}</p>
       <p><b>{{$l.Subject}}</b></p>

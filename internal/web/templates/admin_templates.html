@@ -19,6 +19,7 @@
       <div class="field"><label for="name">Name</label><input id="name" type="text" name="name" value="{{.Name}}" required></div>
       <div class="field"><label for="subject">Subject</label><input id="subject" type="text" name="subject" value="{{.Subject}}" required></div>
       <div class="field"><label for="body">Body</label><textarea id="body" name="body" class="tall" required>{{.Body}}</textarea></div>
+      {{$t := .}}{{if gt (len $d.Letterheads) 1}}<div class="field"><label for="lh">Letterhead</label><select id="lh" name="letterhead"><option value="0">The default letterhead</option>{{range $d.Letterheads}}<option value="{{.ID}}"{{if eq .ID $t.LetterheadID}} selected{{end}}>{{.Name}}</option>{{end}}</select><div class="hint">Letters drafted from this template start on this letterhead.</div></div>{{end}}
       <label class="check"><input type="checkbox" name="active"{{if .Active}} checked{{end}}> Offer this template when drafting</label>
       <button class="btn primary mt12">Save template</button>
     </form>

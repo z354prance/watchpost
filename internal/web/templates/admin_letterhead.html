@@ -1,23 +1,48 @@
 {{define "content"}}
-{{$d := .Data}}{{$u := .User}}{{$lh := $d.Letterhead}}
+{{$d := .Data}}{{$u := .User}}
 {{template "adminnav" $d.Admin}}
-<div class="grid g2">
-  <form method="post" action="/admin/letterhead" enctype="multipart/form-data" class="card">{{template "csrf" $u}}
-    <h2>Letterhead</h2>
-    <div class="field"><label for="org">Organization name</label><input id="org" type="text" name="org_name" value="{{$lh.OrgName}}"></div>
-    <div class="field"><label for="addr">Address</label><textarea class="minh70" id="addr" name="address">{{$lh.Address}}</textarea></div>
-    <div class="field"><label for="contact">Contact line</label><input id="contact" type="text" name="contact" value="{{$lh.Contact}}" placeholder="abuse@example.com · +1 555 0100"></div>
-    <div class="field"><label for="logo">Logo</label>{{if $lh.HasLogo}}<p><img class="letter-logo" src="/letterhead/logo" alt="Current logo"></p><label class="check small"><input type="checkbox" name="remove_logo"> Remove the current logo</label>{{end}}
-      <input id="logo" type="file" name="logo" accept="image/png,image/jpeg"><div class="hint">PNG or JPEG, up to 768 KiB and 2048×2048.</div></div>
-    <button class="btn primary">Save letterhead</button>
-  </form>
-  <section>
-    <div class="paper">
-      <div class="lh">{{if $lh.HasLogo}}<img src="/letterhead/logo" alt="">{{end}}<div><b>{{if $lh.OrgName}}{{$lh.OrgName}}{{else}}[Organization name]{{end}}</b></div>
-        <div class="small muted pre">{{$lh.Address}}</div><div class="small muted">{{$lh.Contact}}</div></div>
-      <hr><p class="small muted">Preview of the top of each letter PDF.</p>
-    </div>
-    <p class="tiny mt10">Letters already recorded as sent keep the PDF they were sent with.</p>
-  </section>
+<div class="grid main-side">
+  <div class="stack">
+    <section class="card">
+      <h2>Letterheads <a class="right btn sm" href="/admin/letterhead?edit=new">New letterhead</a></h2>
+      <p class="small muted">Each letter is printed on one letterhead. The default is used unless a template or the investigator picks another.</p>
+      <ul class="list mt10">
+        {{range $d.Letterheads}}
+        <li class="item-head">{{if .HasLogo}}<img class="lh-thumb" src="/letterheads/{{.ID}}/logo" alt="">{{else}}<span class="lh-thumb empty-logo"></span>{{end}}
+          <span><b>{{.Name}}</b>{{if .IsDefault}} <span class="chip ok plain">Default</span>{{end}}{{if not .Active}} <span class="chip closed">Hidden</span>{{end}}
+            <div class="small muted">{{.OrgName}}{{if and .OrgName .Letters}} · {{end}}{{if .Letters}}used by {{.Letters}} letter(s){{end}}</div></span>
+          <a class="right small" href="/admin/letterhead?edit={{.ID}}">Edit</a></li>
+        {{end}}
+      </ul>
+    </section>
+    {{with $d.Edit}}{{if .ID}}
+    <section>
+      <div class="paper">
+        <div class="lh">{{if .HasLogo}}<img src="/letterheads/{{.ID}}/logo" alt="">{{end}}<div><b>{{if .OrgName}}{{.OrgName}}{{else}}[Organization name]{{end}}</b></div>
+          <div class="small muted pre">{{.Address}}</div><div class="small muted">{{.Contact}}</div></div>
+        <hr><p class="small muted">Preview of the top of each letter PDF on “{{.Name}}”.</p>
+      </div>
+    </section>
+    {{end}}{{end}}
+  </div>
+  <aside class="stack">
+    {{with $d.Edit}}
+    <form method="post" action="/admin/letterhead" enctype="multipart/form-data" class="card" data-guard>{{template "csrf" $u}}
+      <h2>{{if .ID}}Edit letterhead{{else}}New letterhead{{end}}</h2>
+      <input type="hidden" name="id" value="{{.ID}}">
+      <div class="field"><label for="lname">Name in Watchpost</label><input id="lname" type="text" name="name" value="{{.Name}}" placeholder="e.g. Registered agent division"></div>
+      <div class="field"><label for="org">Organization name</label><input id="org" type="text" name="org_name" value="{{.OrgName}}"></div>
+      <div class="field"><label for="addr">Address</label><textarea class="minh70" id="addr" name="address">{{.Address}}</textarea></div>
+      <div class="field"><label for="contact">Contact line</label><input id="contact" type="text" name="contact" value="{{.Contact}}" placeholder="abuse@example.com · +1 555 0100"></div>
+      <div class="field"><label for="logo">Logo</label>{{if .HasLogo}}<p><img class="letter-logo" src="/letterheads/{{.ID}}/logo" alt="Current logo"></p><label class="check small"><input type="checkbox" name="remove_logo"> Remove the current logo</label>{{end}}
+        <input id="logo" type="file" name="logo" accept="image/png,image/jpeg"><div class="hint">PNG or JPEG, up to 768 KiB and 2048×2048. Use your organization's own logo.</div></div>
+      <label class="check"><input type="checkbox" name="is_default"{{if .IsDefault}} checked disabled{{end}}> Default letterhead</label>
+      {{if .IsDefault}}<input type="hidden" name="is_default" value="on">{{end}}
+      <label class="check"><input type="checkbox" name="active"{{if .Active}} checked{{end}}> Offer when drafting</label>
+      <button class="btn primary mt12">Save letterhead</button>
+      <p class="tiny mt8">Letters already recorded as sent keep the PDF they were sent with.</p>
+    </form>
+    {{end}}
+  </aside>
 </div>
 {{end}}

@@ -444,3 +444,6 @@ func ExtractAttachment(raw []byte, n int) (EmailAttachment, []byte, bool) {
 	}
 	return out.Attachments[n], p.wantData, true
 }
+
+// HTMLToText is htmlToText for other packages (for example the policy library).
+func HTMLToText(s string) string { return htmlToText(s) }

@@ -11,29 +11,49 @@ import (
 )
 
 type LibraryItem struct {
-	ID        int64
-	Title     string
-	Category  string
-	SourceURL string
-	Body      string
-	Version   int
-	Active    bool
-	UpdatedAt time.Time
-	By        string
-	Relevance string // when linked to a case
-	Cases     int
+	ID          int64
+	Title       string
+	Category    string
+	SourceURL   string
+	Body        string
+	Version     int
+	Active      bool
+	UpdatedAt   time.Time
+	By          string
+	Relevance   string // when linked to a case
+	Cases       int
+	RefKey      string
+	HasDoc      bool
+	DocType     string
+	DocSHA      string
+	RetrievedAt *time.Time
 }
 
 var libraryCategories = []string{"Policy", "Guideline", "Procedure", "Legal", "Provider terms", "Reference"}
 
 func (a *App) library(ctx context.Context, activeOnly bool, q string) []LibraryItem {
+	return a.libraryQuery(ctx, activeOnly, q, 0)
+}
+
+func (a *App) libraryItem(ctx context.Context, id int64) *LibraryItem {
+	if items := a.libraryQuery(ctx, false, "", id); len(items) == 1 {
+		return &items[0]
+	}
+	return nil
+}
+
+func (a *App) libraryQuery(ctx context.Context, activeOnly bool, q string, only int64) []LibraryItem {
 	query := `SELECT l.id, l.title, l.category, l.source_url, l.body, l.version, l.active, l.updated_at, COALESCE(` + who("u") + `,''),
-		(SELECT count(*) FROM case_library c WHERE c.library_id=l.id) FROM library l LEFT JOIN users u ON u.id=l.updated_by WHERE true`
+		(SELECT count(*) FROM case_library c WHERE c.library_id=l.id), COALESCE(l.ref_key,''), l.doc IS NOT NULL, l.doc_type, l.doc_sha256, l.retrieved_at
+		FROM library l LEFT JOIN users u ON u.id=l.updated_by WHERE true`
 	var args []any
 	if activeOnly {
 		query += ` AND l.active`
 	}
-	if q = strings.TrimSpace(q); q != "" {
+	if only > 0 {
+		args = append(args, only)
+		query += ` AND l.id=$1`
+	} else if q = strings.TrimSpace(q); q != "" {
 		args = append(args, "%"+strings.ReplaceAll(q, "%", `\%`)+"%")
 		query += ` AND (l.title ILIKE $1 OR l.body ILIKE $1 OR l.category ILIKE $1)`
 	}
@@ -46,7 +66,9 @@ func (a *App) library(ctx context.Context, activeOnly bool, q string) []LibraryI
 	var out []LibraryItem
 	for rows.Next() {
 		var l LibraryItem
-		rows.Scan(&l.ID, &l.Title, &l.Category, &l.SourceURL, &l.Body, &l.Version, &l.Active, &l.UpdatedAt, &l.By, &l.Cases)
+		var ret sql.NullTime
+		rows.Scan(&l.ID, &l.Title, &l.Category, &l.SourceURL, &l.Body, &l.Version, &l.Active, &l.UpdatedAt, &l.By, &l.Cases, &l.RefKey, &l.HasDoc, &l.DocType, &l.DocSHA, &ret)
+		l.RetrievedAt = nullTime(ret)
 		out = append(out, l)
 	}
 	return out
@@ -83,16 +105,32 @@ func (a *App) libraryPage(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 	}
 	if id := formID(r.URL.Query().Get("open")); id > 0 {
-		for _, it := range data["Items"].([]LibraryItem) {
-			if it.ID == id {
-				data["Open"] = it
+		if it := a.libraryItem(r.Context(), id); it != nil && (it.Active || u.IsAdmin()) {
+			data["Open"] = it
+			versions := a.libraryVersions(r.Context(), id)
+			data["Versions"] = versions
+			if v := int(formID(r.URL.Query().Get("v"))); v > 0 && v != it.Version {
+				for _, x := range versions {
+					if x.Version == v {
+						x := x
+						data["Old"] = &x
+						data["Diff"] = compactDiff(lineDiff(x.Body, it.Body))
+					}
+				}
 			}
 		}
+	}
+	if u.IsAdmin() {
+		data["Official"] = a.officialStatus(r.Context())
 	}
 	a.render(w, r, u, "library", "Policy library", data)
 }
 
 func (a *App) librarySave(w http.ResponseWriter, r *http.Request, u *User) {
+	if r.FormValue("action") == "restore" {
+		a.libraryRestore(w, r, u)
+		return
+	}
 	id := formID(r.FormValue("id"))
 	it := LibraryItem{Title: clip(r.FormValue("title"), 200), Category: r.FormValue("category"), SourceURL: clip(r.FormValue("source_url"), 500),
 		Body: clip(r.FormValue("body"), 100000), Active: r.FormValue("active") == "on"}
@@ -106,16 +144,32 @@ func (a *App) librarySave(w http.ResponseWriter, r *http.Request, u *User) {
 		http.Redirect(w, r, "/library", http.StatusSeeOther)
 		return
 	}
-	before := a.snapshotRow(r.Context(), `SELECT title, category, source_url, body, version, active FROM library WHERE id=$1`, id)
+	ctx := r.Context()
+	note := clip(strings.TrimSpace(r.FormValue("note")), 300)
+	before := a.snapshotRow(ctx, `SELECT title, category, source_url, body, version, active FROM library WHERE id=$1`, id)
+	tx, err := a.db().BeginTx(ctx, nil)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	defer tx.Rollback()
 	if id > 0 {
-		// Text changes bump the version; decisions keep citing the version they used.
-		a.db().ExecContext(r.Context(), `UPDATE library SET title=$1, category=$2, source_url=$3, body=$4, active=$5, updated_by=$6, updated_at=now(),
+		// Text changes make a new version; decisions keep citing the version they used.
+		tx.ExecContext(ctx, `UPDATE library SET title=$1, category=$2, source_url=$3, body=$4, active=$5, updated_by=$6, updated_at=now(),
 			version = version + CASE WHEN body<>$4 THEN 1 ELSE 0 END WHERE id=$7`, it.Title, it.Category, it.SourceURL, it.Body, it.Active, u.ID, id)
 	} else {
-		a.db().QueryRowContext(r.Context(), `INSERT INTO library (title, category, source_url, body, active, updated_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		tx.QueryRowContext(ctx, `INSERT INTO library (title, category, source_url, body, active, updated_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
 			it.Title, it.Category, it.SourceURL, it.Body, it.Active, u.ID).Scan(&id)
+		if note == "" {
+			note = "First version"
+		}
 	}
-	a.configChange(r.Context(), u, "Library", it.Title, before, map[string]any{"title": it.Title, "category": it.Category, "source_url": it.SourceURL, "body": it.Body, "active": it.Active})
+	recordVersion(ctx, tx, id, note, "", u.ID)
+	if err := tx.Commit(); err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.configChange(ctx, u, "Library", it.Title, before, a.snapshotRow(ctx, `SELECT title, category, source_url, body, version, active FROM library WHERE id=$1`, id))
 	flash(w, "Library entry saved.")
 	http.Redirect(w, r, fmt.Sprintf("/library?open=%d", id), http.StatusSeeOther)
 }

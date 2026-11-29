@@ -105,7 +105,7 @@ func (a *App) communicationResponded(w http.ResponseWriter, r *http.Request, u *
 }
 
 func (a *App) templates(ctx context.Context, activeOnly bool) []Template {
-	q := `SELECT t.id, t.name, t.subject, t.body, t.active, t.updated_at, COALESCE(` + who("u") + `,'Starter template') FROM letter_templates t LEFT JOIN users u ON u.id=t.updated_by`
+	q := `SELECT COALESCE(t.letterhead_id,0), t.id, t.name, t.subject, t.body, t.active, t.updated_at, COALESCE(` + who("u") + `,'Starter template') FROM letter_templates t LEFT JOIN users u ON u.id=t.updated_by`
 	if activeOnly {
 		q += ` WHERE t.active`
 	}
@@ -117,18 +117,48 @@ func (a *App) templates(ctx context.Context, activeOnly bool) []Template {
 	var out []Template
 	for rows.Next() {
 		var t Template
-		rows.Scan(&t.ID, &t.Name, &t.Subject, &t.Body, &t.Active, &t.UpdatedAt, &t.By)
+		rows.Scan(&t.LetterheadID, &t.ID, &t.Name, &t.Subject, &t.Body, &t.Active, &t.UpdatedAt, &t.By)
 		out = append(out, t)
 	}
 	return out
 }
 
-func (a *App) letterhead(ctx context.Context) Letterhead {
+const letterheadCols = `id, name, is_default, active, org_name, address, contact, COALESCE(logo, ''::bytea), logo_type`
+
+func scanLetterhead(sc interface{ Scan(...any) error }) (Letterhead, error) {
 	var l Letterhead
-	a.db().QueryRowContext(ctx, `SELECT org_name, address, contact, COALESCE(logo, ''::bytea), logo_type FROM letterhead WHERE id=1`).
-		Scan(&l.OrgName, &l.Address, &l.Contact, &l.Logo, &l.LogoType)
+	err := sc.Scan(&l.ID, &l.Name, &l.IsDefault, &l.Active, &l.OrgName, &l.Address, &l.Contact, &l.Logo, &l.LogoType)
 	l.HasLogo = len(l.Logo) > 0
+	return l, err
+}
+
+// letterhead returns the chosen letterhead, or the default one when id is 0
+// or no longer exists.
+func (a *App) letterhead(ctx context.Context, id int64) Letterhead {
+	if id > 0 {
+		if l, err := scanLetterhead(a.db().QueryRowContext(ctx, `SELECT `+letterheadCols+` FROM letterheads WHERE id=$1`, id)); err == nil {
+			return l
+		}
+	}
+	l, _ := scanLetterhead(a.db().QueryRowContext(ctx, `SELECT `+letterheadCols+` FROM letterheads ORDER BY is_default DESC, id LIMIT 1`))
 	return l
+}
+
+func (a *App) letterheads(ctx context.Context, activeOnly bool) []Letterhead {
+	rows, err := a.db().QueryContext(ctx, `SELECT `+letterheadCols+` FROM letterheads WHERE active OR NOT $1 ORDER BY is_default DESC, name`, activeOnly)
+	if err != nil {
+		a.log.Print(err)
+		return nil
+	}
+	defer rows.Close()
+	var out []Letterhead
+	for rows.Next() {
+		if l, err := scanLetterhead(rows); err == nil {
+			l.Logo = nil
+			out = append(out, l)
+		}
+	}
+	return out
 }
 
 // fill replaces the allowlisted {{fields}}; anything else is left as typed.
@@ -142,7 +172,7 @@ func (a *App) fill(text string, c *Case, u *User, lh Letterhead, recipient strin
 }
 
 func (a *App) letters(ctx context.Context, caseID int64) []Letter {
-	rows, err := a.db().QueryContext(ctx, `SELECT l.id, l.case_id, COALESCE(l.template_id,0), COALESCE(l.thread_id,0), l.recipient, l.subject, l.body, l.status, l.pdf_sha256,
+	rows, err := a.db().QueryContext(ctx, `SELECT COALESCE(l.letterhead_id,0), l.id, l.case_id, COALESCE(l.template_id,0), COALESCE(l.thread_id,0), l.recipient, l.subject, l.body, l.status, l.pdf_sha256,
 		l.pdf IS NOT NULL, `+who("u")+`, l.created_at, l.updated_at, l.sent_at, COALESCE(`+who("s")+`,'')
 		FROM letters l LEFT JOIN users u ON u.id=l.created_by LEFT JOIN users s ON s.id=l.sent_by WHERE l.case_id=$1 ORDER BY l.created_at DESC`, caseID)
 	if err != nil {
@@ -154,7 +184,7 @@ func (a *App) letters(ctx context.Context, caseID int64) []Letter {
 	for rows.Next() {
 		var l Letter
 		var sent sql.NullTime
-		rows.Scan(&l.ID, &l.CaseID, &l.TemplateID, &l.ThreadID, &l.Recipient, &l.Subject, &l.Body, &l.Status, &l.PDFSHA, &l.HasPDF, &l.By, &l.CreatedAt, &l.UpdatedAt, &sent, &l.SentBy)
+		rows.Scan(&l.LetterheadID, &l.ID, &l.CaseID, &l.TemplateID, &l.ThreadID, &l.Recipient, &l.Subject, &l.Body, &l.Status, &l.PDFSHA, &l.HasPDF, &l.By, &l.CreatedAt, &l.UpdatedAt, &sent, &l.SentBy)
 		l.SentAt = nullTime(sent)
 		out = append(out, l)
 	}
@@ -176,7 +206,21 @@ func (a *App) letterCreate(w http.ResponseWriter, r *http.Request, u *User) {
 	if c == nil {
 		return
 	}
-	lh := a.letterhead(r.Context())
+	lhID := formID(r.FormValue("letterhead"))
+	var tid any
+	tplID := formID(r.FormValue("template"))
+	var tplSubject, tplBody string
+	if tplID > 0 {
+		for _, t := range a.templates(r.Context(), true) {
+			if t.ID == tplID {
+				tplSubject, tplBody, tid = t.Subject, t.Body, tplID
+				if lhID == 0 {
+					lhID = t.LetterheadID
+				}
+			}
+		}
+	}
+	lh := a.letterhead(r.Context(), lhID)
 	recipient := clip(r.FormValue("recipient"), 300)
 	subject, body := "Re: "+c.Ref, "Hello "+fallback(recipient, "[recipient]")+",\n\n\n\nRegards,\n"+u.Display()+"\n"+lh.OrgName
 	var threadArg any
@@ -210,17 +254,12 @@ func (a *App) letterCreate(w http.ResponseWriter, r *http.Request, u *User) {
 				"\n\nOn " + last.SentAt.In(a.tz).Format("Jan 2, 2006 at 3:04 PM") + ", " + last.Sender() + " wrote:\n" + quoted
 		}
 	}
-	var tid any
-	if id := formID(r.FormValue("template")); id > 0 {
-		for _, t := range a.templates(r.Context(), true) {
-			if t.ID == id {
-				subject, body, tid = t.Subject, t.Body, id
-			}
-		}
+	if tid != nil {
+		subject, body = tplSubject, tplBody
 	}
 	var id int64
-	err := a.db().QueryRowContext(r.Context(), `INSERT INTO letters (case_id, template_id, thread_id, recipient, subject, body, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
-		c.ID, tid, threadArg, recipient, a.fill(subject, c, u, lh, recipient), a.fill(body, c, u, lh, recipient), u.ID).Scan(&id)
+	err := a.db().QueryRowContext(r.Context(), `INSERT INTO letters (case_id, template_id, thread_id, recipient, subject, body, created_by, letterhead_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+		c.ID, tid, threadArg, recipient, a.fill(subject, c, u, lh, recipient), a.fill(body, c, u, lh, recipient), u.ID, lh.ID).Scan(&id)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -238,8 +277,8 @@ func (a *App) letterView(w http.ResponseWriter, r *http.Request, u *User) {
 	if l == nil {
 		return
 	}
-	lh := a.letterhead(r.Context())
-	a.render(w, r, u, "letter", "Letter · "+c.Ref, map[string]any{"Section": "cases", "Case": c, "Letter": l, "Letterhead": lh, "AIReady": l.Status == "draft" && a.aiAvailable(r.Context(), u),
+	lh := a.letterhead(r.Context(), l.LetterheadID)
+	a.render(w, r, u, "letter", "Letter · "+c.Ref, map[string]any{"Section": "cases", "Case": c, "Letter": l, "Letterhead": lh, "Letterheads": a.letterheads(r.Context(), true), "AIReady": l.Status == "draft" && a.aiAvailable(r.Context(), u),
 		"Channels": channels, "Prompts": strings.Contains(l.Body+l.Subject, "[")})
 }
 
@@ -255,15 +294,19 @@ func (a *App) letterSave(w http.ResponseWriter, r *http.Request, u *User) {
 	if l.Status != "draft" {
 		flashErr(w, "This letter was recorded as sent and can no longer be edited.")
 	} else {
-		a.db().ExecContext(r.Context(), `UPDATE letters SET recipient=$1, subject=$2, body=$3, updated_at=now() WHERE id=$4 AND status='draft'`,
-			clip(r.FormValue("recipient"), 300), clip(r.FormValue("subject"), 300), clip(r.FormValue("body"), 30000), l.ID)
+		lhID := l.LetterheadID
+		if v := formID(r.FormValue("letterhead")); v > 0 {
+			lhID = a.letterhead(r.Context(), v).ID
+		}
+		a.db().ExecContext(r.Context(), `UPDATE letters SET recipient=$1, subject=$2, body=$3, letterhead_id=$4, updated_at=now() WHERE id=$5 AND status='draft'`,
+			clip(r.FormValue("recipient"), 300), clip(r.FormValue("subject"), 300), clip(r.FormValue("body"), 30000), lhID, l.ID)
 		flash(w, "Draft saved.")
 	}
 	http.Redirect(w, r, fmt.Sprintf("/cases/%s/letters/%d", c.Ref, l.ID), http.StatusSeeOther)
 }
 
 func (a *App) renderLetter(ctx context.Context, c *Case, l *Letter, sentAt time.Time) []byte {
-	lh := a.letterhead(ctx)
+	lh := a.letterhead(ctx, l.LetterheadID)
 	d := pdf.New(strings.TrimPrefix(lh.OrgName+" · "+c.Ref, " · "))
 	logoHasName := false
 	if lh.HasLogo {
@@ -404,8 +447,8 @@ func (a *App) letterDelete(w http.ResponseWriter, r *http.Request, u *User) {
 }
 
 func (a *App) letterheadLogo(w http.ResponseWriter, r *http.Request, u *User) {
-	lh := a.letterhead(r.Context())
-	if !lh.HasLogo {
+	lh := a.letterhead(r.Context(), formID(r.PathValue("id")))
+	if !lh.HasLogo || lh.ID != formID(r.PathValue("id")) {
 		http.NotFound(w, r)
 		return
 	}
@@ -415,45 +458,108 @@ func (a *App) letterheadLogo(w http.ResponseWriter, r *http.Request, u *User) {
 }
 
 func (a *App) adminLetterhead(w http.ResponseWriter, r *http.Request, u *User) {
-	a.render(w, r, u, "admin_letterhead", "Letterhead", map[string]any{"Section": "admin", "Admin": "letterhead", "Letterhead": a.letterhead(r.Context())})
+	ctx := r.Context()
+	list := a.letterheads(ctx, false)
+	for i := range list {
+		a.db().QueryRowContext(ctx, `SELECT count(*) FROM letters WHERE letterhead_id=$1`, list[i].ID).Scan(&list[i].Letters)
+	}
+	data := map[string]any{"Section": "admin", "Admin": "letterhead", "Letterheads": list}
+	switch e := r.URL.Query().Get("edit"); {
+	case e == "new":
+		data["Edit"] = Letterhead{Active: true}
+	case e != "":
+		if lh := a.letterhead(ctx, formID(e)); lh.ID == formID(e) {
+			data["Edit"] = lh
+		}
+	default:
+		if len(list) > 0 {
+			data["Edit"] = a.letterhead(ctx, list[0].ID)
+		}
+	}
+	a.render(w, r, u, "admin_letterhead", "Letterheads", data)
 }
+
+const letterheadSnap = `SELECT name, org_name, address, contact, is_default, active, length(logo) AS logo_bytes FROM letterheads WHERE id=$1`
 
 func (a *App) adminLetterheadSave(w http.ResponseWriter, r *http.Request, u *User) {
 	ctx := r.Context()
-	if r.FormValue("remove_logo") == "on" {
-		a.db().ExecContext(ctx, `UPDATE letterhead SET logo=NULL, logo_type='' WHERE id=1`)
+	id := formID(r.FormValue("id"))
+	name := clip(strings.TrimSpace(r.FormValue("name")), 120)
+	org := clip(r.FormValue("org_name"), 200)
+	if name == "" {
+		name = org
 	}
+	if name == "" {
+		flashErr(w, "Give the letterhead a name.")
+		http.Redirect(w, r, "/admin/letterhead?edit=new", http.StatusSeeOther)
+		return
+	}
+	var logo []byte
+	var logoType string
 	if r.MultipartForm != nil && len(r.MultipartForm.File["logo"]) > 0 {
-		f, _, err := r.FormFile("logo")
-		if err == nil {
+		if f, _, err := r.FormFile("logo"); err == nil {
 			defer f.Close()
 			data, _ := io.ReadAll(io.LimitReader(f, 768<<10+1))
 			cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+			bad := ""
 			switch {
 			case len(data) > 768<<10:
-				flashErr(w, "Logos are limited to 768 KiB.")
+				bad = "Logos are limited to 768 KiB."
 			case err != nil || (format != "png" && format != "jpeg"):
-				flashErr(w, "The logo must be a PNG or JPEG image.")
+				bad = "The logo must be a PNG or JPEG image."
 			case cfg.Width > 2048 || cfg.Height > 2048:
-				flashErr(w, "The logo must be at most 2048×2048 pixels.")
-			default:
-				a.db().ExecContext(ctx, `UPDATE letterhead SET logo=$1, logo_type=$2 WHERE id=1`, data, "image/"+format)
+				bad = "The logo must be at most 2048×2048 pixels."
 			}
-			if err != nil || len(data) > 768<<10 || (format != "png" && format != "jpeg") || cfg.Width > 2048 || cfg.Height > 2048 {
-				http.Redirect(w, r, "/admin/letterhead", http.StatusSeeOther)
+			if bad != "" {
+				flashErr(w, bad)
+				http.Redirect(w, r, "/admin/letterhead?edit="+fmt.Sprint(id), http.StatusSeeOther)
 				return
 			}
+			logo, logoType = data, "image/"+format
 		}
 	}
-	before := a.snapshotRow(ctx, `SELECT org_name, address, contact, length(logo) AS logo_bytes FROM letterhead WHERE id=1`)
-	defer func() {
-		a.configChange(ctx, u, "Letterhead", "Organization letterhead", before, a.snapshotRow(ctx, `SELECT org_name, address, contact, length(logo) AS logo_bytes FROM letterhead WHERE id=1`))
-	}()
-	a.db().ExecContext(ctx, `UPDATE letterhead SET org_name=$1, address=$2, contact=$3, updated_by=$4, updated_at=now() WHERE id=1`,
-		clip(r.FormValue("org_name"), 200), clip(r.FormValue("address"), 1000), clip(r.FormValue("contact"), 500), u.ID)
-	a.event(ctx, 0, u.ID, "letterhead updated", clip(r.FormValue("org_name"), 200))
+	active := r.FormValue("active") == "on"
+	makeDefault := r.FormValue("is_default") == "on"
+	tx, err := a.db().BeginTx(ctx, nil)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	defer tx.Rollback()
+	var before map[string]any
+	if id > 0 {
+		before = a.snapshotRow(ctx, letterheadSnap, id)
+		if _, err := tx.ExecContext(ctx, `UPDATE letterheads SET name=$1, org_name=$2, address=$3, contact=$4, active=$5, updated_by=$6, updated_at=now() WHERE id=$7`,
+			name, org, clip(r.FormValue("address"), 1000), clip(r.FormValue("contact"), 500), active, u.ID, id); err != nil {
+			a.fail(w, err)
+			return
+		}
+	} else if err := tx.QueryRowContext(ctx, `INSERT INTO letterheads (name, org_name, address, contact, active, updated_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		name, org, clip(r.FormValue("address"), 1000), clip(r.FormValue("contact"), 500), active, u.ID).Scan(&id); err != nil {
+		a.fail(w, err)
+		return
+	}
+	if r.FormValue("remove_logo") == "on" {
+		tx.ExecContext(ctx, `UPDATE letterheads SET logo=NULL, logo_type='' WHERE id=$1`, id)
+	}
+	if logo != nil {
+		tx.ExecContext(ctx, `UPDATE letterheads SET logo=$1, logo_type=$2 WHERE id=$3`, logo, logoType, id)
+	}
+	if makeDefault {
+		tx.ExecContext(ctx, `UPDATE letterheads SET is_default=false WHERE is_default AND id<>$1`, id)
+		tx.ExecContext(ctx, `UPDATE letterheads SET is_default=true, active=true WHERE id=$1`, id)
+	}
+	// There is always exactly one default, and it stays in use.
+	tx.ExecContext(ctx, `UPDATE letterheads SET active=true WHERE is_default`)
+	tx.ExecContext(ctx, `UPDATE letterheads SET is_default=true WHERE id=(SELECT id FROM letterheads ORDER BY active DESC, id LIMIT 1) AND NOT EXISTS (SELECT 1 FROM letterheads WHERE is_default)`)
+	if err := tx.Commit(); err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.configChange(ctx, u, "Letterhead", name, before, a.snapshotRow(ctx, letterheadSnap, id))
+	a.event(ctx, 0, u.ID, "letterhead updated", name)
 	flash(w, "Letterhead saved. Letters already sent keep the PDF they were sent with.")
-	http.Redirect(w, r, "/admin/letterhead", http.StatusSeeOther)
+	http.Redirect(w, r, fmt.Sprintf("/admin/letterhead?edit=%d", id), http.StatusSeeOther)
 }
 
 func (a *App) adminTemplates(w http.ResponseWriter, r *http.Request, u *User) {
@@ -467,6 +573,7 @@ func (a *App) adminTemplates(w http.ResponseWriter, r *http.Request, u *User) {
 	} else if r.URL.Query().Get("edit") == "new" {
 		data["Edit"] = Template{Active: true}
 	}
+	data["Letterheads"] = a.letterheads(r.Context(), true)
 	a.render(w, r, u, "admin_templates", "Letter templates", data)
 }
 
@@ -479,13 +586,17 @@ func (a *App) adminTemplateSave(w http.ResponseWriter, r *http.Request, u *User)
 		http.Redirect(w, r, "/admin/templates", http.StatusSeeOther)
 		return
 	}
-	before := a.snapshotRow(r.Context(), `SELECT name, subject, body, active FROM letter_templates WHERE id=$1`, id)
-	a.configChange(r.Context(), u, "Letter templates", name, before, map[string]any{"name": name, "subject": subject, "body": body, "active": active})
-	if id > 0 {
-		a.db().ExecContext(r.Context(), `UPDATE letter_templates SET name=$1, subject=$2, body=$3, active=$4, updated_by=$5, updated_at=now() WHERE id=$6`, name, subject, body, active, u.ID, id)
-	} else {
-		a.db().ExecContext(r.Context(), `INSERT INTO letter_templates (name, subject, body, active, updated_by) VALUES ($1,$2,$3,$4,$5)`, name, subject, body, active, u.ID)
+	var lh any
+	if v := formID(r.FormValue("letterhead")); v > 0 {
+		lh = v
 	}
+	before := a.snapshotRow(r.Context(), `SELECT name, subject, body, active, letterhead_id FROM letter_templates WHERE id=$1`, id)
+	if id > 0 {
+		a.db().ExecContext(r.Context(), `UPDATE letter_templates SET name=$1, subject=$2, body=$3, active=$4, updated_by=$5, letterhead_id=$7, updated_at=now() WHERE id=$6`, name, subject, body, active, u.ID, id, lh)
+	} else {
+		a.db().QueryRowContext(r.Context(), `INSERT INTO letter_templates (name, subject, body, active, updated_by, letterhead_id) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`, name, subject, body, active, u.ID, lh).Scan(&id)
+	}
+	a.configChange(r.Context(), u, "Letter templates", name, before, a.snapshotRow(r.Context(), `SELECT name, subject, body, active, letterhead_id FROM letter_templates WHERE id=$1`, id))
 	a.event(r.Context(), 0, u.ID, "template saved", name)
 	flash(w, "Template saved. Existing letters are not changed.")
 	http.Redirect(w, r, "/admin/templates", http.StatusSeeOther)

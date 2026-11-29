@@ -1,0 +1,23 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}
+{{template "adminnav" $d.Admin}}
+<div class="head"><div class="grow"><h2>Recycle bin</h2><div class="sub">Deleted cases stay here for {{$d.Days}} days with all their notes, files and letters, then are removed for good. Cases here don't appear in lists, searches, reports or schedules.</div></div>
+  {{if $d.Items}}<form method="post" action="/admin/bin" class="inline" data-confirm="Permanently delete every case in the recycle bin? This can't be undone.">{{template "csrf" $u}}
+    <label class="check small"><input type="checkbox" name="confirm"> Confirm</label><button class="btn danger sm" name="action" value="empty">Empty recycle bin</button></form>{{end}}</div>
+<section class="card flush">
+  <table>
+    <thead><tr><th>Case</th><th>Deleted</th><th class="hide-sm">Size</th><th class="hide-sm">Removed for good on</th><th></th></tr></thead>
+    <tbody>
+    {{range $d.Items}}
+    <tr><td><b>{{.Ref}}</b> {{.Title}}<div class="small muted"><span class="kind">{{.Kind}}</span>{{if .Target}} · <span class="mono break">{{.Target}}</span>{{end}}</div>{{if .Reason}}<div class="small">Reason: {{.Reason}}</div>{{end}}</td>
+      <td class="small nowrap">{{.DeletedBy}}<div class="tiny"><time datetime="{{iso .DeletedAt}}">{{time .DeletedAt}}</time></div></td>
+      <td class="hide-sm small">{{bytes .Bytes}}</td><td class="hide-sm small">{{date .PurgeOn}}</td>
+      <td class="nowrap"><form method="post" action="/admin/bin" class="inline">{{template "csrf" $u}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn sm primary" name="action" value="restore">Restore</button></form>
+        <details class="bare mt6"><summary class="tiny">Delete permanently</summary>
+          <form method="post" action="/admin/bin" class="inline mt6" data-confirm="Permanently delete {{.Ref}}? This can't be undone.">{{template "csrf" $u}}<input type="hidden" name="id" value="{{.ID}}"><input type="text" name="confirm" placeholder="Type {{.Ref}}" aria-label="Confirm reference" required><button class="btn danger sm" name="action" value="purge">Delete</button></form></details></td></tr>
+    {{else}}<tr><td colspan="5" class="empty">The recycle bin is empty.</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+{{if $d.Items}}<p class="tiny mt8">{{len $d.Items}} case(s) using {{bytes $d.Total}}.</p>{{end}}
+{{end}}

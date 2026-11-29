@@ -235,21 +235,22 @@ type Communication struct {
 }
 
 type Letter struct {
-	ID         int64
-	CaseID     int64
-	TemplateID int64
-	ThreadID   int64
-	Recipient  string
-	Subject    string
-	Body       string
-	Status     string
-	PDFSHA     string
-	HasPDF     bool
-	By         string
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
-	SentAt     *time.Time
-	SentBy     string
+	LetterheadID int64
+	ID           int64
+	CaseID       int64
+	TemplateID   int64
+	ThreadID     int64
+	Recipient    string
+	Subject      string
+	Body         string
+	Status       string
+	PDFSHA       string
+	HasPDF       bool
+	By           string
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+	SentAt       *time.Time
+	SentBy       string
 }
 
 type Export struct {
@@ -280,22 +281,28 @@ type LinkedCase struct {
 }
 
 type Template struct {
-	ID        int64
-	Name      string
-	Subject   string
-	Body      string
-	Active    bool
-	UpdatedAt time.Time
-	By        string
+	LetterheadID int64
+	ID           int64
+	Name         string
+	Subject      string
+	Body         string
+	Active       bool
+	UpdatedAt    time.Time
+	By           string
 }
 
 type Letterhead struct {
-	OrgName  string
-	Address  string
-	Contact  string
-	Logo     []byte
-	LogoType string
-	HasLogo  bool
+	ID        int64
+	Name      string
+	IsDefault bool
+	Active    bool
+	Letters   int
+	OrgName   string
+	Address   string
+	Contact   string
+	Logo      []byte
+	LogoType  string
+	HasLogo   bool
 }
 
 var mentionRe = regexp.MustCompile(`(?:^|[^\w.])@([a-zA-Z0-9._-]+)`)
