@@ -1,7 +1,6 @@
 package web
 
 import (
-	"github.com/z354prance/watchpost/internal/investigate"
 	"bytes"
 	"context"
 	"crypto/aes"
@@ -11,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/z354prance/watchpost/internal/investigate"
 	"io"
 	"net/http"
 	"net/url"
