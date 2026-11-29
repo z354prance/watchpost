@@ -30,7 +30,7 @@
   <a href="{{$base}}" class="{{if eq $d.Tab "overview"}}on{{end}}">Overview<span class="n">{{len $d.Notes}}</span></a>
   <a href="{{$base}}?tab=investigation" class="{{if eq $d.Tab "investigation"}}on{{end}}">Investigation<span class="n">{{len $d.Lookups}}</span></a>
   <a href="{{$base}}?tab=evidence" class="{{if eq $d.Tab "evidence"}}on{{end}}">Evidence<span class="n">{{len $d.Files}}</span></a>
-  <a href="{{$base}}?tab=correspondence" class="{{if eq $d.Tab "correspondence"}}on{{end}}">Correspondence<span class="n">{{len $d.Comms}}</span></a>
+  <a href="{{$base}}?tab=correspondence" class="{{if eq $d.Tab "correspondence"}}on{{end}}">Correspondence<span class="n">{{len $d.Emails}}</span></a>
   <a href="{{$base}}?tab=decisions" class="{{if eq $d.Tab "decisions"}}on{{end}}">Decisions<span class="n">{{len $d.Decisions}}</span></a>
   <a href="{{$base}}?tab=exports" class="{{if eq $d.Tab "exports"}}on{{end}}">Exports<span class="n">{{len $d.Exports}}</span></a>
   <a href="{{$base}}?tab=activity" class="{{if eq $d.Tab "activity"}}on{{end}}">Activity</a>
@@ -205,8 +205,8 @@
 
     <section class="card" id="email">
       <h2>Email analysis</h2>
-      {{range $d.Emails}}{{$r := .Result}}
-      <details{{if eq (len $d.Emails) 1}} open{{end}}>
+      {{range $d.Analyses}}{{$r := .Result}}
+      <details{{if eq (len $d.Analyses) 1}} open{{end}}>
         <summary>{{if $r.subject}}{{$r.subject}}{{else}}(no subject){{end}} <span class="tiny">{{.FileName}} · {{ago .CreatedAt}}</span></summary>
         <p class="tiny">Header claims can be forged; routing and authentication lines are what the message says about itself.</p>
         <dl class="kv small">
@@ -297,30 +297,68 @@
 {{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
 <div class="grid main-side">
   <div class="stack">
+    <section class="card flush">
+      <h2>Conversations <span class="tiny">{{len $d.Threads}}</span></h2>
+      <form class="dropzone" method="post" action="{{$base}}/emails" enctype="multipart/form-data">{{template "csrf" $u}}
+        <div class="dz-body">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h16v16H4z"/><path d="m4 6 8 7 8-7"/></svg>
+          <div class="grow"><b>Add emails to this case</b><div class="tiny">Save messages from your mail client as <code>.eml</code> (drag them to your desktop) and add them here. Replies join their conversation automatically.</div></div>
+        </div>
+        <div class="inline mt10">
+          <input type="file" name="files" accept=".eml,message/rfc822" multiple required aria-label="Email files">
+          <select name="direction" aria-label="Direction"><option value="auto">Detect sent or received</option><option value="received">Replies we received</option><option value="sent">Emails we sent</option></select>
+          <button class="btn primary">Add</button>
+        </div>
+      </form>
+      {{if $d.Threads}}
+      <ul class="inbox">
+        {{range $d.Threads}}{{$t := .}}
+        <li>
+          <a href="{{$base}}/emails/{{.Last.ID}}#m{{.Last.ID}}">
+            <span class="avatar{{if .Last.Sent}} us{{end}}">{{initials .Last.Sender}}</span>
+            <span class="ib-main">
+              <span class="ib-top"><b class="ib-who">{{range $i, $m := .Messages}}{{if $i}}, {{end}}{{if $m.Sent}}You{{else}}{{$m.Sender}}{{end}}{{end}}</b>{{if gt (len .Messages) 1}}<span class="ib-count">{{len .Messages}}</span>{{end}}
+                <span class="ib-date"><time datetime="{{iso .Last.SentAt}}">{{date .Last.SentAt}}</time></span></span>
+              <span class="ib-subj">{{if .Subject}}{{.Subject}}{{else}}(no subject){{end}}</span>
+              <span class="ib-snip">{{.Last.Snippet}}</span>
+              <span class="ib-tags">
+                {{if .Awaiting}}{{if overdue .ReplyDue}}<span class="chip bad">Reply overdue · {{.ReplyDue}}</span>{{else}}<span class="chip waiting">Awaiting reply · {{.ReplyDue}}</span>{{end}}{{else if .Received}}{{if .SentCount}}<span class="chip ok">Replied</span>{{else}}<span class="chip new">Received</span>{{end}}{{else}}<span class="chip plain">Sent</span>{{end}}
+              </span>
+            </span>
+          </a>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}<p class="empty u10">No emails yet. Record a drafted letter as sent, or add the messages you sent and received.</p>{{end}}
+    </section>
+
+    {{$drafts := 0}}{{range $d.Letters}}{{if eq .Status "draft"}}{{$drafts = add $drafts 1}}{{end}}{{end}}
+    {{if $drafts}}
     <section class="card">
-      <h2>Letters</h2>
+      <h2>Drafts</h2>
       <ul class="list">
-        {{range $d.Letters}}
-        <li><div class="item-head">{{if eq .Status "sent"}}<span class="chip done">Sent</span>{{else}}<span class="chip new">Draft</span>{{end}}
-          <a href="{{$base}}/letters/{{.ID}}"><b>{{.Subject}}</b></a><span class="tiny right">{{if .SentAt}}sent {{time .SentAt}} by {{.SentBy}}{{else}}updated {{ago .UpdatedAt}}{{end}}</span></div>
-          <div class="small muted">To {{if .Recipient}}{{.Recipient}}{{else}}(no recipient){{end}} · drafted by {{.By}}</div></li>
-        {{else}}<li class="empty">No letters yet.</li>{{end}}
+        {{range $d.Letters}}{{if eq .Status "draft"}}
+        <li><div class="item-head"><span class="chip new">Draft</span><a href="{{$base}}/letters/{{.ID}}"><b>{{.Subject}}</b></a>{{if .ThreadID}}<span class="tag">reply</span>{{end}}<span class="tiny right">updated {{ago .UpdatedAt}}</span></div>
+          <div class="small muted">To {{if .Recipient}}{{.Recipient}}{{else}}(no recipient){{end}} · by {{.By}}</div></li>
+        {{end}}{{end}}
       </ul>
     </section>
+    {{end}}
+
     <section class="card">
-      <h2>Communication log</h2>
+      <h2>Other contact</h2>
       <ul class="list">
         {{range $d.Comms}}
         <li>
-          <div class="item-head"><span class="chip {{if eq .Direction "outbound"}}investigating{{else}}ok{{end}}">{{if eq .Direction "outbound"}}Sent{{else}}Received{{end}}</span>
+          <div class="item-head"><span class="chip {{if eq .Direction "outbound"}}investigating{{else}}ok{{end}}">{{if eq .Direction "outbound"}}Outgoing{{else}}Incoming{{end}}</span>
             <b>{{if .Subject}}{{.Subject}}{{else}}{{title .Channel}}{{end}}</b>
             <span class="tiny right"><time datetime="{{iso .OccurredAt}}">{{time .OccurredAt}}</time></span></div>
-          <div class="small muted">{{title .Channel}} {{if eq .Direction "outbound"}}to{{else}}from{{end}} {{if .Counterparty}}{{.Counterparty}}{{else}}—{{end}} · recorded by {{.By}}{{if .LetterID}} · <a href="{{$base}}/letters/{{.LetterID}}">letter</a>{{end}}</div>
-          {{if .Body}}<details class="bare"><summary class="small">Show text</summary><div class="small pre">{{.Body}}</div></details>{{end}}
-          {{if .ResponseDue}}<div class="small mt4">{{if .RespondedAt}}<span class="chip done">Reply received</span> <span class="tiny">{{time .RespondedAt}}</span>{{else}}{{if overdue .ResponseDue}}<span class="chip bad">Reply overdue</span>{{else}}<span class="chip waiting">Awaiting reply</span>{{end}} <span class="tiny">expected by {{.ResponseDue}}</span>
-            <form class="u11" method="post" action="{{$base}}/communications/{{.ID}}/responded">{{template "csrf" $u}}<button class="linkbtn small">Mark reply received</button></form>{{end}}</div>{{end}}
+          <div class="small muted">{{title .Channel}} {{if eq .Direction "outbound"}}to{{else}}from{{end}} {{if .Counterparty}}{{.Counterparty}}{{else}}—{{end}} · recorded by {{.By}}</div>
+          {{if .Body}}<details class="bare"><summary class="small">Show notes</summary><div class="pre small">{{.Body}}</div></details>{{end}}
+          {{if .ResponseDue}}<div class="small mt4">{{if .RespondedAt}}<span class="chip done">Response received</span>{{else}}{{if overdue .ResponseDue}}<span class="chip bad">Response overdue</span>{{else}}<span class="chip waiting">Awaiting response</span>{{end}} <span class="tiny">by {{.ResponseDue}}</span>
+            <form method="post" action="{{$base}}/communications/{{.ID}}/responded" class="u11">{{template "csrf" $u}}<button class="linkbtn small">Mark received</button></form>{{end}}</div>{{end}}
         </li>
-        {{else}}<li class="empty">Nothing recorded yet.</li>{{end}}
+        {{else}}<li class="empty small">Phone calls, web forms and other non-email contact can be logged here.</li>{{end}}
       </ul>
     </section>
   </div>
@@ -332,24 +370,24 @@
         <div class="field"><label for="rcpt">Recipient</label><input id="rcpt" type="text" name="recipient" placeholder="abuse@provider.example"></div>
         <button class="btn primary">Create draft</button>
       </form>
-      {{if $u.IsAdmin}}<p class="tiny mt10"><a href="/admin/templates">Manage templates</a> · <a href="/admin/letterhead">Letterhead</a></p>{{end}}
+      <p class="tiny mt10">Write it here, send it from your own mail, then record it as sent. Watchpost keeps the PDF and adds it to the conversation.</p>
+      {{if $u.IsAdmin}}<p class="tiny mt8"><a href="/admin/templates">Manage templates</a> · <a href="/admin/letterhead">Letterhead</a></p>{{end}}
     </section>
     <section class="card">
-      <h2>Record a communication</h2>
+      <h2>Log other contact</h2>
       <form method="post" action="{{$base}}/communications">{{template "csrf" $u}}
         <div class="fields cols2">
-          <div><label for="dir">Direction</label><select id="dir" name="direction"><option value="outbound">Sent</option><option value="inbound">Received</option></select></div>
-          <div><label for="ch">Channel</label><select id="ch" name="channel"><option>email</option><option>web form</option><option>phone</option><option>letter</option><option>chat</option><option>other</option></select></div>
+          <div><label for="dir">Direction</label><select id="dir" name="direction"><option value="outbound">Outgoing</option><option value="inbound">Incoming</option></select></div>
+          <div><label for="ch">How</label><select id="ch" name="channel">{{range $d.OtherChannels}}<option>{{.}}</option>{{end}}</select></div>
         </div>
-        <div class="field"><label for="cp">With</label><input id="cp" type="text" name="counterparty" placeholder="Who you contacted or heard from"></div>
-        <div class="field"><label for="subj">Subject</label><input id="subj" type="text" name="subject"></div>
-        <div class="field"><label for="cbody">Text or summary</label><textarea id="cbody" name="body"></textarea></div>
+        <div class="field"><label for="cp">With</label><input id="cp" type="text" name="counterparty" placeholder="Who you spoke to"></div>
+        <div class="field"><label for="subj">Topic</label><input id="subj" type="text" name="subject"></div>
+        <div class="field"><label for="cbody">Notes</label><textarea id="cbody" name="body"></textarea></div>
         <div class="fields cols2">
           <div><label for="when">When</label><input id="when" type="datetime-local" name="occurred_at"></div>
-          <div><label for="rd">Reply expected by</label><input id="rd" type="date" name="response_due"></div>
+          <div><label for="rd">Response expected by</label><input id="rd" type="date" name="response_due"></div>
         </div>
-        <p class="hint mtn6">For sent items, a reply date adds a follow-up.</p>
-        <button class="btn">Record</button>
+        <button class="btn">Log contact</button>
       </form>
     </section>
   </aside>
@@ -410,7 +448,7 @@
         <form method="post" action="{{$base}}/exports" class="card u15">{{template "csrf" $u}}<input type="hidden" name="kind" value="pdf">
           <h3>Case report (PDF)</h3><p class="small muted u16">Every record on the case as a readable report.</p><button class="btn primary">Create PDF</button></form>
         <form method="post" action="{{$base}}/exports" class="card u17">{{template "csrf" $u}}<input type="hidden" name="kind" value="zip">
-          <h3>Complete case (ZIP)</h3><p class="small muted u16">Report, case.json, original evidence, emails and sent letters, with SHA256SUMS. Hashes are re-checked first.</p><button class="btn primary">Create ZIP</button></form>
+          <h3>Complete case (ZIP)</h3><p class="small muted u16">Report, case.json, original evidence, email correspondence and sent letters, with SHA256SUMS. Hashes are re-checked first.</p><button class="btn primary">Create ZIP</button></form>
       </div>
     </section>
     <section class="card">
@@ -420,7 +458,8 @@
         <label class="check"><input type="checkbox" name="summary"> Case details and summary</label>
         {{if $d.Notes}}<details class="mt10"><summary>Notes ({{len $d.Notes}})</summary>{{range $d.Notes}}<label class="check small"><input type="checkbox" name="note" value="{{.ID}}"> <span><b>{{.Author}}</b> · {{time .CreatedAt}} — {{short .Body 140}}</span></label>{{end}}</details>{{end}}
         {{if $d.Decisions}}<details><summary>Decisions ({{len $d.Decisions}})</summary>{{range $d.Decisions}}<label class="check small"><input type="checkbox" name="decision" value="{{.ID}}"> <span><b>{{.Category}}</b> · {{.Author}} — {{short .Rationale 140}}</span></label>{{end}}</details>{{end}}
-        {{if $d.Comms}}<details><summary>Communications ({{len $d.Comms}})</summary>{{range $d.Comms}}<label class="check small"><input type="checkbox" name="comm" value="{{.ID}}"> <span>{{title .Direction}} · {{.Counterparty}} — {{.Subject}}</span></label>{{end}}</details>{{end}}
+        {{if $d.Emails}}<details><summary>Emails and letters ({{len $d.Emails}})</summary>{{range $d.Emails}}<label class="check small"><input type="checkbox" name="email" value="{{.ID}}"> <span><b>{{if .Sent}}Sent{{else}}Received{{end}}</b> · {{.Sender}} · {{time .SentAt}} — {{short .Subject 100}}</span></label>{{end}}</details>{{end}}
+        {{if $d.Comms}}<details><summary>Other contact ({{len $d.Comms}})</summary>{{range $d.Comms}}<label class="check small"><input type="checkbox" name="comm" value="{{.ID}}"> <span>{{title .Direction}} · {{.Counterparty}} — {{.Subject}}</span></label>{{end}}</details>{{end}}
         {{if $d.Lookups}}<details><summary>Lookups ({{len $d.Lookups}})</summary>{{range $d.Lookups}}<label class="check small"><input type="checkbox" name="lookup" value="{{.ID}}"> <span>{{.Kind}} · {{.Target}} · {{.Status}} · {{time .StartedAt}}</span></label>{{end}}</details>{{end}}
         {{if $d.Files}}<details><summary>Evidence manifest entries ({{len $d.Files}})</summary>{{range $d.Files}}<label class="check small"><input type="checkbox" name="file" value="{{.ID}}"> <span>{{.Name}} · {{bytes .Size}} (name, hash and description only)</span></label>{{end}}</details>{{end}}
         <button class="btn primary mt14">Create selected PDF</button>

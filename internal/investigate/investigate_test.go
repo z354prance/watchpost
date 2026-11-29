@@ -137,3 +137,26 @@ func TestAnalyzeEmailHostile(t *testing.T) {
 	AnalyzeEmail([]byte("not an email at all"))
 	AnalyzeEmail(nil)
 }
+
+func TestEmailBodyThreadingAndAttachment(t *testing.T) {
+	raw, _ := os.ReadFile("testdata/reply.eml")
+	a := AnalyzeEmail(raw)
+	if !strings.HasPrefix(a.BodyText, "Hi Jerry,") || !strings.Contains(a.BodyText, "\n") {
+		t.Fatalf("body %q", a.BodyText)
+	}
+	if a.InReplyTo != "<sent1.wp1001@corporatetools.com>" || len(a.References) != 1 || a.Cc != "legal@registrar.example" || a.SentAt == nil {
+		t.Fatalf("threading headers %+v", a)
+	}
+	att, data, ok := ExtractAttachment(raw, 0)
+	if !ok || att.Name != "ticket-RA-55120.txt" || !strings.HasPrefix(string(data), "Ticket RA-55120") {
+		t.Fatalf("attachment %+v %q %v", att, data, ok)
+	}
+	if _, _, ok := ExtractAttachment(raw, 5); ok {
+		t.Fatal("out-of-range attachment returned")
+	}
+	html, _ := os.ReadFile("testdata/html.eml")
+	h := AnalyzeEmail(html)
+	if strings.Contains(h.BodyText, "<") || strings.Contains(h.BodyText, "color:red") || !strings.Contains(h.BodyText, "has been removed") {
+		t.Fatalf("html body %q", h.BodyText)
+	}
+}

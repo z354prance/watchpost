@@ -167,7 +167,15 @@ func (a *App) funcs() template.FuncMap {
 			b, _ := json.MarshalIndent(v, "", "  ")
 			return string(b)
 		},
-		"bytes": formatBytes,
+		"bytes": func(v any) string {
+			switch n := v.(type) {
+			case int:
+				return formatBytes(int64(n))
+			case int64:
+				return formatBytes(n)
+			}
+			return fmt.Sprint(v)
+		},
 		"initials": func(s string) string {
 			f := strings.Fields(strings.Split(s, "@")[0])
 			if len(f) == 0 {
@@ -199,6 +207,12 @@ func (a *App) funcs() template.FuncMap {
 		"overdue": func(d string) bool { return d != "" && d < a.today() },
 		"dueToday": func(d string) bool { return d == a.today() },
 		"todayStr": a.today,
+		"ext": func(name string) string {
+			if i := strings.LastIndex(name, "."); i >= 0 && len(name)-i <= 6 && len(name)-i > 1 {
+				return strings.ToUpper(name[i+1:])
+			}
+			return "FILE"
+		},
 	}
 }
 

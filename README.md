@@ -13,8 +13,8 @@ Watchpost is the team's abuse-investigation workspace. It is a ground-up rebuild
 | **Evidence** | Uploads up to 50 MiB, stored byte-for-byte in Postgres with SHA-256. Duplicate files trigger a warning. A one-click integrity re-check is available. |
 | **Investigation** | Passive DNS, RDAP (via rdap.org), IP network context (Team Cymru) and IP email reputation (SpamCop, with resolver controls). Includes a URL inspector that never visits the link, and `.eml` / pasted-header analysis covering routing, authentication claims, links with mismatched text, and attachment hashes. |
 | **Team workflow** | My work home, follow-ups, a month calendar, escalations, watched cases and a mention inbox. |
-| **Correspondence** | Admin-managed letter templates and letterhead (with logo), drafts, PDF letters, "record as sent" (locks the letter and keeps its PDF), and a communication log with reply deadlines. |
-| **Exports** | Full case PDF report, complete ZIP (report, `case.json`, originals, sent letters, `SHA256SUMS`), and a selected-content PDF. All exports are kept with their hashes. |
+| **Correspondence** | Email conversations kept with the case. Add `.eml` files you sent or received; each opens in a mail-style reading view, and replies join their conversation automatically (by `In-Reply-To`/`References`, then by subject). Every conversation has **Draft reply** (quotes the last message) and **Add a message** at the bottom. Letters are drafted from templates and letterhead and printed to PDF. Watchpost never sends email: send from your own mail, then **Record as sent**. A Sent Items copy added later attaches to the same entry. Includes reply reminders and a log for phone, web form and other non-email contact. |
+| **Exports** | Full case PDF report (including every conversation), complete ZIP (report, `case.json`, evidence and correspondence originals, sent letter PDFs, `SHA256SUMS`), and a selected-content PDF. All exports are kept with their hashes. |
 | **Admin** | Manage people (add, role, deactivate), templates, letterhead, and a searchable activity record. |
 
 Website screenshots and the built-in backup feature from AbuseDesk were left out on purpose. Vibe source-code apps can't run a sandboxed browser, and the Postgres add-on is durable across restarts and redeploys.
@@ -105,3 +105,10 @@ Security notes:
 - Evidence downloads are always served as attachments with a sandbox CSP.
 - Lookups never contact the investigated host. Private and reserved addresses are refused, and failed lookups are shown as *unavailable*, never as clean.
 - Notes, decisions and activity rows are insert-only, and sent letters are locked along with their PDF hash.
+
+### Saving emails as .eml
+
+- **Outlook on the web / new Outlook:** open the message → ⋯ → *Download* (saves `.eml`).
+- **Gmail:** open the message → ⋮ → *Download message*.
+- **Apple Mail / Thunderbird:** drag the message to the desktop.
+- **Classic Outlook for Windows** saves `.msg`, which isn't supported yet. Forward the message as an attachment from web Outlook, or use *Download* there.

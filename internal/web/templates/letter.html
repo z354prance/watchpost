@@ -3,7 +3,7 @@
 <div class="crumbs"><a href="/cases/{{$c.Ref}}?tab=correspondence">← {{$c.Ref}} correspondence</a></div>
 <div class="head">
   <div class="grow"><h1>{{if eq $l.Status "sent"}}Sent letter{{else}}Draft letter{{end}} {{if eq $l.Status "sent"}}<span class="chip done">Sent</span>{{else}}<span class="chip new">Draft</span>{{end}}</h1>
-  <div class="sub">{{$c.Ref}} · {{$c.Title}}</div></div>
+  <div class="sub">{{$c.Ref}} · {{$c.Title}}{{if $l.ThreadID}} · <a href="/cases/{{$c.Ref}}/emails/{{$l.ThreadID}}">reply in a conversation</a>{{end}}</div></div>
   <div class="row-actions">
     <a class="btn" href="{{$base}}/pdf" target="_blank" rel="noopener">{{if eq $l.Status "sent"}}Open sent PDF{{else}}Preview PDF{{end}}</a>
   </div>
@@ -18,7 +18,7 @@
       <div class="field"><label for="body">Letter</label><textarea id="body" name="body" class="tall">{{$l.Body}}</textarea></div>
       <div class="row-actions"><button class="btn primary">Save draft</button>
         <button class="btn" type="button" data-copy="#subject">Copy subject</button><button class="btn" type="button" data-copy="#body">Copy text</button></div>
-      <p class="tiny mt8">Copy the text into your mail client to send it. Watchpost doesn't send email; it keeps the record.</p>
+      <p class="tiny mt8">Watchpost doesn't send email. Copy the text into your mail client and send it there, then record it as sent.</p>
     </form>
   {{else}}
     <div class="paper">
@@ -35,7 +35,7 @@
     {{if eq $l.Status "draft"}}
     <section class="card">
       <h2>Record as sent</h2>
-      <p class="small muted">After you send the saved text, record it here. The letter is locked, its PDF is kept with the case and it is added to the communication log.</p>
+      <p class="small muted">After you send the saved text from your own mail, record it here. The letter is locked, its PDF is kept, and it appears in the case's conversation. If you later add the copy from Sent Items, it attaches to this same entry.</p>
       <form class="mt10" method="post" action="{{$base}}/sent">{{template "csrf" $u}}
         <div class="field"><label for="ch">Sent by</label><select id="ch" name="channel">{{range $d.Channels}}<option>{{.}}</option>{{end}}</select></div>
         <div class="field"><label for="rd">Reply expected by (optional)</label><input id="rd" type="date" name="response_due"></div>

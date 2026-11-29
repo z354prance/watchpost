@@ -17,10 +17,15 @@ import (
 
 const maxEvidence = 50 << 20
 
-func (a *App) files(ctx context.Context, caseID int64) []FileRec {
+// files lists evidence and analysed emails. Correspondence originals live
+// in their conversations; filesAll includes them for manifests and exports.
+func (a *App) files(ctx context.Context, caseID int64) []FileRec { return a.fileList(ctx, caseID, false) }
+func (a *App) filesAll(ctx context.Context, caseID int64) []FileRec { return a.fileList(ctx, caseID, true) }
+
+func (a *App) fileList(ctx context.Context, caseID int64, all bool) []FileRec {
 	rows, err := a.db().QueryContext(ctx, `SELECT f.id, f.kind, f.name, f.content_type, f.size, f.sha256, f.description, `+who("u")+`, f.created_at,
 		(SELECT count(*) FROM files g WHERE g.case_id=f.case_id AND g.sha256=f.sha256) > 1
-		FROM files f LEFT JOIN users u ON u.id=f.uploaded_by WHERE f.case_id=$1 ORDER BY f.created_at`, caseID)
+		FROM files f LEFT JOIN users u ON u.id=f.uploaded_by WHERE f.case_id=$1 AND ($2 OR f.kind<>'correspondence') ORDER BY f.created_at`, caseID, all)
 	if err != nil {
 		a.log.Print(err)
 		return nil

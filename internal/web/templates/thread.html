@@ -1,0 +1,98 @@
+{{define "content"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$t := $d.Thread}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}{{$n := len $t.Messages}}
+<div class="crumbs"><a href="{{$base}}?tab=correspondence">← {{$c.Ref}} · Correspondence</a></div>
+<div class="head">
+  <div class="grow">
+    <h1>{{if $t.Subject}}{{$t.Subject}}{{else}}(no subject){{end}}</h1>
+    <div class="sub">{{$n}} message{{if gt $n 1}}s{{end}} · {{$c.Title}}
+      {{if $t.Awaiting}} · {{if overdue $t.ReplyDue}}<span class="chip bad">Reply overdue · {{$t.ReplyDue}}</span>{{else}}<span class="chip waiting">Awaiting reply · {{$t.ReplyDue}}</span>{{end}}{{end}}</div>
+  </div>
+</div>
+
+<div class="grid main-side">
+  <div class="thread">
+    {{range $i, $m := $t.Messages}}
+    {{$open := or (eq $m.ID $d.Focus) (eq (add $i 1) $n)}}
+    <details class="mail{{if $m.Sent}} sent{{end}}" id="m{{$m.ID}}"{{if $open}} open{{end}}>
+      <summary>
+        <span class="avatar{{if $m.Sent}} us{{end}}">{{initials $m.Sender}}</span>
+        <span class="mail-head">
+          <span class="mail-from"><b>{{$m.Sender}}</b>{{if $m.Sent}} <span class="chip plain sentchip">Sent{{if ne $m.Channel "email"}} · {{$m.Channel}}{{end}}</span>{{end}}</span>
+          <span class="mail-snip">{{$m.Snippet}}</span>
+          <span class="mail-to">to {{if $m.To}}{{$m.To}}{{else}}—{{end}}{{if $m.Cc}} · cc {{$m.Cc}}{{end}}</span>
+        </span>
+        <span class="mail-date"><time datetime="{{iso $m.SentAt}}">{{time $m.SentAt}}</time>{{if $m.Attachments}}<span class="clip" title="Has attachments">📎 {{len $m.Attachments}}</span>{{end}}</span>
+      </summary>
+      <div class="mail-body">
+        <div class="mail-meta small">
+          <div><span class="muted">From</span> {{$m.From}}</div>
+          <div><span class="muted">To</span> {{if $m.To}}{{$m.To}}{{else}}—{{end}}</div>
+          {{if $m.Cc}}<div><span class="muted">Cc</span> {{$m.Cc}}</div>{{end}}
+          <div><span class="muted">Date</span> {{time $m.SentAt}}</div>
+        </div>
+        <div class="mail-text">{{$m.Fresh}}</div>
+        {{with $m.Quoted}}<details class="quoted"><summary>•••<span class="sr"> Show quoted text</span></summary><div class="mail-text q">{{.}}</div></details>{{end}}
+        {{if $m.Attachments}}
+        <div class="atts">
+          {{range $k, $a := $m.Attachments}}
+          <a class="att" href="{{$base}}/emails/{{$m.ID}}/attachments/{{$k}}" title="SHA-256 {{$a.SHA256}}">
+            <span class="att-icon">{{ext $a.Name}}</span>
+            <span><b>{{if $a.Name}}{{$a.Name}}{{else}}(unnamed part){{end}}</b><span class="tiny">{{$a.Type}} · {{bytes $a.Size}}</span></span>
+          </a>
+          {{end}}
+        </div>
+        <p class="tiny">Attachments are downloaded as files and never opened in Watchpost. Treat them as untrusted.</p>
+        {{end}}
+        <div class="mail-actions small">
+          {{if $m.FileID}}<a href="{{$base}}/emails/{{$m.ID}}/original">Download original .eml</a>{{end}}
+          {{if $m.LetterID}}<a href="{{$base}}/letters/{{$m.LetterID}}/pdf" target="_blank" rel="noopener">Letter PDF</a><a href="{{$base}}/letters/{{$m.LetterID}}">Letter record</a>{{end}}
+          <span class="muted">Added by {{$m.By}} · {{ago $m.CreatedAt}}</span>
+          {{if $m.Sent}}
+          <details class="bare inline-details"><summary>{{if $m.ReplyDue}}Reply expected by {{$m.ReplyDue}}{{else}}Expect a reply…{{end}}</summary>
+            <form method="post" action="{{$base}}/emails/{{$m.ID}}/reply-due" class="inline mt6">{{template "csrf" $u}}<input type="date" name="reply_due" value="{{$m.ReplyDue}}" aria-label="Reply expected by"><button class="btn sm">Save</button></form>
+          </details>
+          {{end}}
+        </div>
+      </div>
+    </details>
+    {{end}}
+
+    <section class="reply-box" id="reply">
+      <div class="reply-tabs">
+        <form method="post" action="{{$base}}/letters" class="reply-option">{{template "csrf" $u}}
+          <input type="hidden" name="thread" value="{{$t.ID}}">
+          <div><b>Reply</b><div class="tiny">Open a draft addressed to the last sender with their message quoted. Send it from your mail, then record it as sent.</div></div>
+          <button class="btn primary">Draft reply</button>
+        </form>
+        <form method="post" action="{{$base}}/emails" enctype="multipart/form-data" class="reply-option">{{template "csrf" $u}}
+          <input type="hidden" name="thread" value="{{$t.ID}}">
+          <div class="grow"><b>Add a message to this conversation</b><div class="tiny">Got a reply? Save it from your mail as <code>.eml</code> and add it here. It appears in this conversation.</div>
+            <div class="inline mt8"><input type="file" name="files" accept=".eml,message/rfc822" multiple required aria-label="Email files">
+              <select name="direction" aria-label="Direction"><option value="received">A reply we received</option><option value="sent">A message we sent</option></select></div></div>
+          <button class="btn">Add</button>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <aside class="stack">
+    <section class="card">
+      <h2>People</h2>
+      <ul class="list small">
+        {{range $t.People}}<li class="person"><span class="avatar sm{{if .Sent}} us{{end}}">{{initials .Sender}}</span> <span><b>{{.Sender}}</b><span class="tiny break block">{{.From}}</span></span></li>{{end}}
+      </ul>
+    </section>
+    {{if $d.Others}}
+    <section class="card">
+      <h2>Wrong conversation?</h2>
+      <p class="small muted">Watchpost files replies by their email headers, then by subject. Move the newest message if it landed in the wrong place.</p>
+      {{$last := $t.Last}}
+      <form method="post" action="{{$base}}/emails/{{$last.ID}}/move" class="mt10">{{template "csrf" $u}}
+        <select name="thread" aria-label="Move to">{{range $d.Others}}<option value="{{.ID}}">{{short .Subject 60}}</option>{{end}}<option value="0">Start a new conversation</option></select>
+        <button class="btn sm mt8">Move latest message</button>
+      </form>
+    </section>
+    {{end}}
+  </aside>
+</div>
+{{end}}

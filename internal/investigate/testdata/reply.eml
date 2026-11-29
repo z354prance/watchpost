@@ -1,0 +1,44 @@
+From: Registrar Abuse Desk <abuse@registrar.example>
+To: Jerry Brewer <jerry.brewer@corporatetools.com>
+Cc: legal@registrar.example
+Subject: RE: Domain abuse report: corporatetools-support.com (WP-1001)
+Date: Mon, 30 Nov 2026 10:42:00 -0500
+Message-ID: <reply1@registrar.example>
+In-Reply-To: <sent1.wp1001@corporatetools.com>
+References: <sent1.wp1001@corporatetools.com>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="zz"
+
+--zz
+Content-Type: multipart/alternative; boundary="yy"
+
+--yy
+Content-Type: text/plain; charset=utf-8
+
+Hi Jerry,
+
+Thanks for the report. We have suspended corporatetools-support.com while we
+investigate and opened ticket #RA-55120. The registrant has 48 hours to respond.
+
+Our ticket summary is attached.
+
+Best,
+Maria
+Registrar Abuse Desk
+
+On Sun, Nov 29, 2026 at 9:15 AM Jerry Brewer <jerry.brewer@corporatetools.com> wrote:
+> Hello abuse@registrar.example,
+>
+> We are reporting the domain corporatetools-support.com
+--yy
+Content-Type: text/html; charset=utf-8
+
+<p>Hi Jerry,</p><p>Thanks for the report.</p>
+--yy--
+--zz
+Content-Type: text/plain; name="ticket-RA-55120.txt"
+Content-Disposition: attachment; filename="ticket-RA-55120.txt"
+
+Ticket RA-55120
+Status: Domain suspended pending registrant response
+--zz--

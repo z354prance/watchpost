@@ -236,6 +236,7 @@ type Letter struct {
 	ID         int64
 	CaseID     int64
 	TemplateID int64
+	ThreadID   int64
 	Recipient  string
 	Subject    string
 	Body       string

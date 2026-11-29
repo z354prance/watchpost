@@ -24,6 +24,11 @@ type EmailAnalysis struct {
 	Subject     string           `json:"subject"`
 	From        string           `json:"from"`
 	To          string           `json:"to"`
+	Cc          string           `json:"cc,omitempty"`
+	InReplyTo   string           `json:"in_reply_to,omitempty"`
+	References  []string         `json:"references,omitempty"`
+	SentAt      *time.Time       `json:"sent_at,omitempty"`
+	BodyText    string           `json:"-"`
 	ReplyTo     string           `json:"reply_to,omitempty"`
 	ReturnPath  string           `json:"return_path,omitempty"`
 	Date        string           `json:"date"`
@@ -74,6 +79,10 @@ var (
 	plainURLRe  = regexp.MustCompile(`(?i)\bhttps?://[^\s<>"']+`)
 	authClaimRe = regexp.MustCompile(`(?i)\b(spf|dkim|dmarc|arc)\s*=\s*([a-z]+)`)
 	hostTextRe  = regexp.MustCompile(`(?i)(?:[a-z0-9-]+\.)+[a-z]{2,}`)
+	msgIDRe     = regexp.MustCompile(`<[^<>\s]+>`)
+	blockTagRe  = regexp.MustCompile(`(?is)<(br|/p|/div|/tr|/li|/h[1-6])\b[^>]*>`)
+	dropTagRe   = regexp.MustCompile(`(?is)<(script|style|head)\b.*?</(script|style|head)>`)
+	blankRe     = regexp.MustCompile(`\n{3,}`)
 )
 
 func AnalyzeEmail(raw []byte) EmailAnalysis {
@@ -93,6 +102,17 @@ func AnalyzeEmail(raw []byte) EmailAnalysis {
 	}
 	out.Subject, out.From, out.To, out.ReplyTo = h("Subject"), h("From"), h("To"), h("Reply-To")
 	out.ReturnPath, out.Date, out.MessageID = h("Return-Path"), h("Date"), h("Message-Id")
+	out.Cc = h("Cc")
+	out.InReplyTo = strings.TrimSpace(msg.Header.Get("In-Reply-To"))
+	for _, id := range msgIDRe.FindAllString(msg.Header.Get("References")+" "+out.InReplyTo, 50) {
+		if !containsStr(out.References, id) {
+			out.References = append(out.References, id)
+		}
+	}
+	if t, err := mail.ParseDate(msg.Header.Get("Date")); err == nil {
+		u := t.UTC()
+		out.SentAt = &u
+	}
 
 	ips := map[string]bool{}
 	domains := map[string]bool{}
@@ -160,13 +180,18 @@ func AnalyzeEmail(raw []byte) EmailAnalysis {
 		}
 	}
 
-	p := &parser{out: &out}
+	p := &parser{out: &out, want: -1}
 	p.walk(textprotoHeader(msg.Header), msg.Body, 0)
 	for _, l := range out.Links {
 		if validHostname(l.Host) {
 			domains[l.Host] = true
 		}
 	}
+	out.BodyText = p.plain
+	if strings.TrimSpace(out.BodyText) == "" {
+		out.BodyText = p.html
+	}
+	out.BodyText = visibleText(strings.ReplaceAll(strings.ReplaceAll(out.BodyText, "\r\n", "\n"), "\r", "\n"))
 	out.IPs = keys(ips)
 	out.Domains = keys(domains)
 	if p.truncated {
@@ -215,6 +240,10 @@ func (h header) get(k string) string {
 func textprotoHeader(h mail.Header) header { return header(h) }
 
 type parser struct {
+	want      int
+	wantData  []byte
+	plain     string
+	html      string
 	out       *EmailAnalysis
 	parts     int
 	decoded   int
@@ -271,6 +300,9 @@ func (p *parser) walk(h header, body io.Reader, depth int) {
 		if media == "message/rfc822" && name == "" {
 			name = "attached message"
 		}
+		if p.want == len(p.out.Attachments) {
+			p.wantData = data
+		}
 		sum := sha256.Sum256(data)
 		p.out.Attachments = append(p.out.Attachments, EmailAttachment{
 			Name: Visible(bounded(name, 200)), Type: media, Size: len(data), SHA256: hex.EncodeToString(sum[:]),
@@ -282,6 +314,15 @@ func (p *parser) walk(h header, body io.Reader, depth int) {
 		data = data[:max(0, maxBodyText-p.textBytes)]
 	}
 	p.textBytes += len(data)
+	text := string(data)
+	if cs := strings.ToLower(params["charset"]); cs == "iso-8859-1" || cs == "latin1" || cs == "windows-1252" || cs == "us-ascii" {
+		text = latin1(data)
+	}
+	if media == "text/plain" && p.plain == "" {
+		p.plain = text
+	} else if media == "text/html" && p.html == "" {
+		p.html = htmlToText(text)
+	}
 	if media == "text/html" {
 		for _, m := range hrefRe.FindAllSubmatch(data, -1) {
 			text := strings.TrimSpace(tagRe.ReplaceAllString(string(m[2]), ""))
@@ -352,4 +393,54 @@ func (s *stripSpace) Read(p []byte) (int, error) {
 
 func htmlUnescape(s string) string {
 	return strings.NewReplacer("&amp;", "&", "&lt;", "<", "&gt;", ">", "&quot;", `"`, "&#39;", "'", "&nbsp;", " ").Replace(s)
+}
+
+// htmlToText turns an HTML body into readable plain text without rendering it.
+func htmlToText(s string) string {
+	s = dropTagRe.ReplaceAllString(s, "")
+	s = blockTagRe.ReplaceAllString(s, "\n")
+	s = tagRe.ReplaceAllString(s, "")
+	s = htmlUnescape(s)
+	lines := strings.Split(s, "\n")
+	for i, l := range lines {
+		lines[i] = strings.TrimSpace(strings.Join(strings.Fields(l), " "))
+	}
+	return strings.TrimSpace(blankRe.ReplaceAllString(strings.Join(lines, "\n"), "\n\n"))
+}
+
+func latin1(b []byte) string {
+	r := make([]rune, len(b))
+	for i, c := range b {
+		r[i] = rune(c)
+	}
+	return string(r)
+}
+
+// visibleText is Visible but keeps line breaks and tabs.
+func visibleText(s string) string {
+	parts := strings.Split(s, "\n")
+	for i, p := range parts {
+		parts[i] = strings.ReplaceAll(Visible(strings.ReplaceAll(p, "\t", "    ")), "    ", "    ")
+	}
+	out := strings.Join(parts, "\n")
+	if len(out) > 200000 {
+		out = out[:200000] + "\n[…text truncated for display; the original message is kept in full]"
+	}
+	return out
+}
+
+// ExtractAttachment returns the decoded bytes of the n-th attachment listed by
+// AnalyzeEmail for the same message.
+func ExtractAttachment(raw []byte, n int) (EmailAttachment, []byte, bool) {
+	msg, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil || n < 0 {
+		return EmailAttachment{}, nil, false
+	}
+	out := EmailAnalysis{}
+	p := &parser{out: &out, want: n}
+	p.walk(textprotoHeader(msg.Header), msg.Body, 0)
+	if n >= len(out.Attachments) || p.wantData == nil {
+		return EmailAttachment{}, nil, false
+	}
+	return out.Attachments[n], p.wantData, true
 }

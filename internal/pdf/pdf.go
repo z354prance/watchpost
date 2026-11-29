@@ -80,7 +80,7 @@ type Style struct {
 }
 
 func (d *Doc) Title(s string)   { d.write(s, Style{Size: 18, Bold: true}, 0); d.Space(4) }
-func (d *Doc) Heading(s string) { d.Space(8); d.ensure(40); d.write(s, Style{Size: 12, Bold: true, Color: [3]float64{0.27, 0.2, 0.75}}, 0); d.Space(2) }
+func (d *Doc) Heading(s string) { d.Space(8); d.ensure(40); d.write(s, Style{Size: 12, Bold: true, Color: [3]float64{0.04, 0.29, 0.53}}, 0); d.Space(2) }
 func (d *Doc) Text(s string)    { d.write(s, Style{Size: 10}, 0) }
 func (d *Doc) Bold(s string)    { d.write(s, Style{Size: 10, Bold: true}, 0) }
 func (d *Doc) Small(s string)   { d.write(s, Style{Size: 8.5, Gray: true}, 0) }

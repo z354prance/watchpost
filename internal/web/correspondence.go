@@ -19,7 +19,10 @@ import (
 	"github.com/z354prance/watchpost/internal/pdf"
 )
 
-var channels = []string{"email", "web form", "phone", "letter", "chat", "other"}
+// channels are how a letter was delivered. Emails themselves are saved by
+// uploading the .eml, so the manual contact log uses otherChannels.
+var channels = []string{"email", "web form", "postal letter", "other"}
+var otherChannels = []string{"phone", "web form", "postal letter", "chat", "in person", "other"}
 
 func (a *App) communications(ctx context.Context, caseID int64) []Communication {
 	rows, err := a.db().QueryContext(ctx, `SELECT m.id, m.direction, m.channel, m.counterparty, m.subject, m.body, m.occurred_at,
@@ -55,7 +58,7 @@ func (a *App) communicationCreate(w http.ResponseWriter, r *http.Request, u *Use
 	}
 	dir := r.FormValue("direction")
 	ch := r.FormValue("channel")
-	if (dir != "inbound" && dir != "outbound") || !oneOf(ch, channels) {
+	if (dir != "inbound" && dir != "outbound") || !oneOf(ch, otherChannels) {
 		flashErr(w, "Choose a direction and channel.")
 		http.Redirect(w, r, caseURL(c, "correspondence"), http.StatusSeeOther)
 		return
@@ -139,7 +142,7 @@ func (a *App) fill(text string, c *Case, u *User, lh Letterhead, recipient strin
 }
 
 func (a *App) letters(ctx context.Context, caseID int64) []Letter {
-	rows, err := a.db().QueryContext(ctx, `SELECT l.id, l.case_id, COALESCE(l.template_id,0), l.recipient, l.subject, l.body, l.status, l.pdf_sha256,
+	rows, err := a.db().QueryContext(ctx, `SELECT l.id, l.case_id, COALESCE(l.template_id,0), COALESCE(l.thread_id,0), l.recipient, l.subject, l.body, l.status, l.pdf_sha256,
 		l.pdf IS NOT NULL, `+who("u")+`, l.created_at, l.updated_at, l.sent_at, COALESCE(`+who("s")+`,'')
 		FROM letters l LEFT JOIN users u ON u.id=l.created_by LEFT JOIN users s ON s.id=l.sent_by WHERE l.case_id=$1 ORDER BY l.created_at DESC`, caseID)
 	if err != nil {
@@ -151,7 +154,7 @@ func (a *App) letters(ctx context.Context, caseID int64) []Letter {
 	for rows.Next() {
 		var l Letter
 		var sent sql.NullTime
-		rows.Scan(&l.ID, &l.CaseID, &l.TemplateID, &l.Recipient, &l.Subject, &l.Body, &l.Status, &l.PDFSHA, &l.HasPDF, &l.By, &l.CreatedAt, &l.UpdatedAt, &sent, &l.SentBy)
+		rows.Scan(&l.ID, &l.CaseID, &l.TemplateID, &l.ThreadID, &l.Recipient, &l.Subject, &l.Body, &l.Status, &l.PDFSHA, &l.HasPDF, &l.By, &l.CreatedAt, &l.UpdatedAt, &sent, &l.SentBy)
 		l.SentAt = nullTime(sent)
 		out = append(out, l)
 	}
@@ -176,6 +179,37 @@ func (a *App) letterCreate(w http.ResponseWriter, r *http.Request, u *User) {
 	lh := a.letterhead(r.Context())
 	recipient := clip(r.FormValue("recipient"), 300)
 	subject, body := "Re: "+c.Ref, "Hello "+fallback(recipient, "[recipient]")+",\n\n\n\nRegards,\n"+u.Display()+"\n"+lh.OrgName
+	var threadArg any
+	if tid := formID(r.FormValue("thread")); tid > 0 {
+		// Replying inside a conversation: address it to the last person who
+		// wrote to us and quote their message, like a mail client would.
+		for _, t := range threads(a.caseEmails(r.Context(), c.ID)) {
+			if t.ID != tid {
+				continue
+			}
+			threadArg = tid
+			last := t.Last
+			for _, m := range t.Messages {
+				if !m.Sent() {
+					last = m
+				}
+			}
+			if recipient == "" {
+				if last.Sent() {
+					recipient = last.To
+				} else {
+					recipient = last.From
+				}
+			}
+			subject = "Re: " + subjectPrefixRe.ReplaceAllString(t.Subject, "")
+			quoted := ""
+			for _, line := range strings.Split(strings.TrimSpace(last.Fresh()), "\n") {
+				quoted += "> " + line + "\n"
+			}
+			body = "Hello " + fallback(recipient, "[recipient]") + ",\n\n\n\nRegards,\n" + u.Display() + "\n" + lh.OrgName +
+				"\n\nOn " + last.SentAt.In(a.tz).Format("Jan 2, 2006 at 3:04 PM") + ", " + last.Sender() + " wrote:\n" + quoted
+		}
+	}
 	var tid any
 	if id := formID(r.FormValue("template")); id > 0 {
 		for _, t := range a.templates(r.Context(), true) {
@@ -185,8 +219,8 @@ func (a *App) letterCreate(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 	}
 	var id int64
-	err := a.db().QueryRowContext(r.Context(), `INSERT INTO letters (case_id, template_id, recipient, subject, body, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
-		c.ID, tid, recipient, a.fill(subject, c, u, lh, recipient), a.fill(body, c, u, lh, recipient), u.ID).Scan(&id)
+	err := a.db().QueryRowContext(r.Context(), `INSERT INTO letters (case_id, template_id, thread_id, recipient, subject, body, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+		c.ID, tid, threadArg, recipient, a.fill(subject, c, u, lh, recipient), a.fill(body, c, u, lh, recipient), u.ID).Scan(&id)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -328,18 +362,32 @@ func (a *App) letterSent(w http.ResponseWriter, r *http.Request, u *User) {
 			due = d
 		}
 	}
-	tx.Exec(`INSERT INTO communications (case_id, direction, channel, counterparty, subject, body, occurred_at, response_due, letter_id, recorded_by)
-		VALUES ($1,'outbound',$2,$3,$4,$5,$6,$7,$8,$9)`, c.ID, ch, l.Recipient, l.Subject, l.Body, now, due, l.ID, u.ID)
+	var followup any
 	if due != nil {
-		tx.Exec(`INSERT INTO followups (case_id, title, due_on, created_by) VALUES ($1,$2,$3,$4)`, c.ID, "Expect a reply to “"+clip(l.Subject, 120)+"”", due, u.ID)
+		var fid int64
+		tx.QueryRow(`INSERT INTO followups (case_id, title, due_on, created_by) VALUES ($1,$2,$3,$4) RETURNING id`,
+			c.ID, "Expect a reply to “"+clip(l.Subject, 120)+"”", due, u.ID).Scan(&fid)
+		followup = fid
+	}
+	var thread any
+	if l.ThreadID > 0 {
+		thread = l.ThreadID
+	}
+	from := u.Display() + " <" + u.Email + ">"
+	if _, err := tx.Exec(`INSERT INTO emails (case_id, thread_id, direction, channel, letter_id, subject, from_addr, to_addr, sent_at, body, reply_due, followup_id, created_by)
+		VALUES ($1,$2,'sent',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, c.ID, thread, ch, l.ID, l.Subject, from, l.Recipient, now, l.Body, due, followup, u.ID); err != nil {
+		a.fail(w, err)
+		return
 	}
 	if err := tx.Commit(); err != nil {
 		a.fail(w, err)
 		return
 	}
 	a.event(r.Context(), c.ID, u.ID, "letter sent", fmt.Sprintf("by %s to %s: %s (PDF SHA-256 %s)", ch, fallback(l.Recipient, "recipient"), l.Subject, hex.EncodeToString(sum[:])))
-	flash(w, "Recorded as sent. The letter is now locked and its PDF is kept with the case.")
-	http.Redirect(w, r, caseURL(c, "correspondence"), http.StatusSeeOther)
+	flash(w, "Recorded as sent. The letter is locked, its PDF is kept, and it now appears in the conversation.")
+	var eid int64
+	a.db().QueryRowContext(r.Context(), `SELECT id FROM emails WHERE letter_id=$1`, l.ID).Scan(&eid)
+	http.Redirect(w, r, fmt.Sprintf("/cases/%s/emails/%d#m%d", c.Ref, eid, eid), http.StatusSeeOther)
 }
 
 func (a *App) letterDelete(w http.ResponseWriter, r *http.Request, u *User) {

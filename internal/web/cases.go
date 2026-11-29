@@ -72,7 +72,8 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 		where = append(where, "(c.search @@ plainto_tsquery('simple',"+arg(search)+") OR c.ref ILIKE "+like+" OR c.target ILIKE "+like+" OR c.title ILIKE "+like+
 			" OR EXISTS(SELECT 1 FROM notes n WHERE n.case_id=c.id AND n.body ILIKE "+like+")"+
 			" OR EXISTS(SELECT 1 FROM files f WHERE f.case_id=c.id AND (f.sha256="+arg(strings.ToLower(search))+" OR f.name ILIKE "+like+"))"+
-			" OR EXISTS(SELECT 1 FROM email_analyses e WHERE e.case_id=c.id AND e.result::text ILIKE "+like+"))")
+			" OR EXISTS(SELECT 1 FROM email_analyses e WHERE e.case_id=c.id AND e.result::text ILIKE "+like+")"+
+			" OR EXISTS(SELECT 1 FROM emails m WHERE m.case_id=c.id AND (m.subject ILIKE "+like+" OR m.from_addr ILIKE "+like+" OR m.to_addr ILIKE "+like+" OR m.body ILIKE "+like+")))")
 	}
 	sql := ""
 	if len(where) > 0 {
@@ -226,10 +227,13 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 	data["Links"] = a.links(ctx, c.ID)
 	data["Files"] = a.files(ctx, c.ID)
 	data["Lookups"] = a.lookups(ctx, c.ID)
-	data["Emails"] = a.emails(ctx, c.ID)
+	data["Analyses"] = a.emails(ctx, c.ID)
 	data["Decisions"] = a.decisions(ctx, c.ID)
 	data["Comms"] = a.communications(ctx, c.ID)
 	data["Letters"] = a.letters(ctx, c.ID)
+	data["Emails"] = a.caseEmails(ctx, c.ID)
+	data["Threads"] = threads(data["Emails"].([]Email))
+	data["OtherChannels"] = otherChannels
 	data["Exports"] = a.exports(ctx, c.ID)
 	if tab == "activity" {
 		data["Events"] = a.events(ctx, "WHERE e.case_id=$1 ORDER BY e.created_at DESC LIMIT 500", c.ID)

@@ -1,21 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
-  <defs>
-    <linearGradient id="wp-g" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#6366F1"/>
-      <stop offset="1" stop-color="#4338CA"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="15" fill="url(#wp-g)"/>
-  <!-- signal arcs -->
-  <path d="M13 21a19 19 0 0 1 6-8" fill="none" stroke="#C7D2FE" stroke-width="2.6" stroke-linecap="round"/>
-  <path d="M51 21a19 19 0 0 0-6-8" fill="none" stroke="#C7D2FE" stroke-width="2.6" stroke-linecap="round"/>
-  <!-- roof -->
-  <path d="M19.5 24 32 13.5 44.5 24Z" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round"/>
-  <!-- cabin -->
-  <rect x="21" y="25.5" width="22" height="13" rx="2.5" fill="#fff"/>
-  <!-- lens / eye -->
-  <path d="M25 32c2-3.2 4.4-4.6 7-4.6s5 1.4 7 4.6c-2 3.2-4.4 4.6-7 4.6s-5-1.4-7-4.6Z" fill="#4338CA"/>
-  <circle cx="32" cy="32" r="2.1" fill="#fff"/>
-  <!-- legs and brace -->
-  <path d="M24.5 38.5 20 53M39.5 38.5 44 53M22.6 46.5h18.8" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+<defs><mask id="ring"><rect width="100" height="100" fill="#fff"/><path d="M50.00 19.22 L79.88 33.33 L79.88 54.08 C79.88 71.51 64.11 83.13 50.00 90.60 C35.89 83.13 20.12 71.51 20.12 54.08 L20.12 33.33 Z" fill="#000"/><rect x="48.3" y="0" width="3.4" height="100" fill="#000"/></mask>
+<mask id="band"><rect width="100" height="100" fill="#fff"/><path d="M50.00 34.40 L71.60 44.60 L71.60 59.60 C71.60 72.20 60.20 80.60 50.00 86.00 C39.80 80.60 28.40 72.20 28.40 59.60 L28.40 44.60 Z" fill="#000"/></mask></defs>
+<path d="M50.00 8.00 L86.00 25.00 L86.00 50.00 C86.00 71.00 67.00 85.00 50.00 94.00 C33.00 85.00 14.00 71.00 14.00 50.00 L14.00 25.00 Z" fill="#0B2E5E" mask="url(#ring)"/>
+<path d="M50.00 25.82 L76.28 38.23 L76.28 56.48 C76.28 71.81 62.41 82.03 50.00 88.60 C37.59 82.03 23.72 71.81 23.72 56.48 L23.72 38.23 Z" fill="#159FD9" mask="url(#band)"/>
+<path d="M50.00 41.66 L67.64 49.99 L67.64 62.24 C67.64 72.53 58.33 79.39 50.00 83.80 C41.67 79.39 32.36 72.53 32.36 62.24 L32.36 49.99 Z" fill="#1E8086"/>
+<path d="M41.6 47.6h4.1v3.4h2.5v-3.4h3.6v3.4h2.5v-3.4h4.1v7.6l-2.6 2.4v10.2l1.9 2.1v1.9h2.3v4.6H39.6v-4.6h2.3v-1.9l1.9-2.1V57.6l-2.2-2.4Z" fill="#fff" stroke="#fff" stroke-width="0.8" stroke-linejoin="round"/>
 </svg>

@@ -43,7 +43,8 @@ type snapshot struct {
 	Lookups        []Lookup        `json:"lookups"`
 	Emails         []EmailRec      `json:"email_analyses"`
 	Files          []FileRec       `json:"evidence_manifest"`
-	Communications []Communication `json:"communications"`
+	Correspondence []Email         `json:"correspondence"`
+	Communications []Communication `json:"other_contact"`
 	Letters        []Letter        `json:"letters"`
 	Followups      []Followup      `json:"followups"`
 	Escalations    []Escalation    `json:"escalations"`
@@ -54,7 +55,7 @@ type snapshot struct {
 func (a *App) snapshot(ctx context.Context, c *Case, u *User) snapshot {
 	s := snapshot{Case: c, ExportedAt: time.Now().UTC(), ExportedBy: u.Display() + " <" + u.Email + ">",
 		Notes: a.notes(ctx, c.ID, 0), Decisions: a.decisions(ctx, c.ID), Lookups: a.lookups(ctx, c.ID), Emails: a.emails(ctx, c.ID),
-		Files: a.files(ctx, c.ID), Communications: a.communications(ctx, c.ID), Letters: a.letters(ctx, c.ID),
+		Files: a.filesAll(ctx, c.ID), Correspondence: a.caseEmails(ctx, c.ID), Communications: a.communications(ctx, c.ID), Letters: a.letters(ctx, c.ID),
 		Followups:   a.followups(ctx, "WHERE f.case_id=$1 ORDER BY f.due_on", c.ID),
 		Escalations: a.escalations(ctx, "WHERE e.case_id=$1 ORDER BY e.created_at", c.ID), Links: a.links(ctx, c.ID),
 		Events:      a.events(ctx, "WHERE e.case_id=$1 ORDER BY e.created_at", c.ID)}
@@ -77,6 +78,7 @@ type selection struct {
 	notes     map[string]bool
 	decisions map[string]bool
 	comms     map[string]bool
+	emails    map[string]bool
 	lookups   map[string]bool
 	files     map[string]bool
 }
@@ -215,6 +217,38 @@ func (a *App) reportPDF(s snapshot, sel selection) []byte {
 			d.Space(4)
 		}
 	}
+	var mails []Email
+	for _, m := range s.Correspondence {
+		if sel.has(sel.emails, m.ID) {
+			mails = append(mails, m)
+		}
+	}
+	if len(mails) > 0 || sel.all {
+		d.Heading("Correspondence")
+		if len(mails) == 0 {
+			d.Small("No emails or letters recorded.")
+		}
+		for _, t := range threads(mails) {
+			d.Space(2)
+			d.Bold("Conversation: " + fallback(t.Subject, "(no subject)"))
+			for _, m := range t.Messages {
+				kind := "Received"
+				if m.Sent() {
+					kind = "Sent"
+					if m.LetterID > 0 {
+						kind = "Sent (Watchpost letter, " + m.Channel + ")"
+					}
+				}
+				d.Small(fmt.Sprintf("%s · %s · From %s · To %s%s", kind, ts(m.SentAt), fallback(m.From, "—"), fallback(m.To, "—"),
+					map[bool]string{true: " · Cc " + m.Cc, false: ""}[m.Cc != ""]))
+				d.Indented(m.Fresh(), pdf.Style{Size: 9.5}, 10)
+				for _, at := range m.Attachments {
+					d.Indented(fmt.Sprintf("Attachment: %s (%s, %d bytes) SHA-256 %s", at.Name, at.Type, at.Size, at.SHA256), pdf.Style{Size: 8, Gray: true}, 10)
+				}
+				d.Space(4)
+			}
+		}
+	}
 	var comms []Communication
 	for _, m := range s.Communications {
 		if sel.has(sel.comms, m.ID) {
@@ -222,7 +256,7 @@ func (a *App) reportPDF(s snapshot, sel selection) []byte {
 		}
 	}
 	if len(comms) > 0 || sel.all {
-		d.Heading("Communications")
+		d.Heading("Other contact")
 		if len(comms) == 0 {
 			d.Small("None recorded.")
 		}
@@ -365,8 +399,8 @@ func (a *App) exportCreate(w http.ResponseWriter, r *http.Request, u *User) {
 		name, scope = fmt.Sprintf("%s-complete-%s.zip", c.Ref, stamp), "Complete case: report, case.json, original evidence and sent letters, with SHA256SUMS"
 	case "selected":
 		sel := selection{summary: r.FormValue("summary") == "on", notes: set(r.Form["note"]), decisions: set(r.Form["decision"]),
-			comms: set(r.Form["comm"]), lookups: set(r.Form["lookup"]), files: set(r.Form["file"])}
-		n := len(sel.notes) + len(sel.decisions) + len(sel.comms) + len(sel.lookups) + len(sel.files)
+			comms: set(r.Form["comm"]), emails: set(r.Form["email"]), lookups: set(r.Form["lookup"]), files: set(r.Form["file"])}
+		n := len(sel.notes) + len(sel.decisions) + len(sel.comms) + len(sel.emails) + len(sel.lookups) + len(sel.files)
 		if n == 0 && !sel.summary {
 			flashErr(w, "Choose at least one item for the selected report.")
 			http.Redirect(w, r, caseURL(c, "exports"), http.StatusSeeOther)
@@ -377,7 +411,7 @@ func (a *App) exportCreate(w http.ResponseWriter, r *http.Request, u *User) {
 		if sel.summary {
 			parts = append(parts, "case details")
 		}
-		for label, m := range map[string]map[string]bool{"notes": sel.notes, "decisions": sel.decisions, "communications": sel.comms, "lookups": sel.lookups, "evidence entries": sel.files} {
+		for label, m := range map[string]map[string]bool{"notes": sel.notes, "decisions": sel.decisions, "other contacts": sel.comms, "emails": sel.emails, "lookups": sel.lookups, "evidence entries": sel.files} {
 			if len(m) > 0 {
 				parts = append(parts, fmt.Sprintf("%d %s", len(m), label))
 			}
@@ -444,10 +478,7 @@ func (a *App) caseZIP(ctx context.Context, s snapshot) ([]byte, error) {
 			rows.Close()
 			return nil, fmt.Errorf("evidence %q no longer matches its recorded SHA-256; export stopped", name)
 		}
-		dir := "evidence/"
-		if kind == "email" {
-			dir = "email/"
-		}
+		dir := map[string]string{"evidence": "evidence/", "email": "email/", "correspondence": "correspondence/"}[kind]
 		path := fmt.Sprintf("%s%d-%s", dir, id, name)
 		if used[path] {
 			path = fmt.Sprintf("%s%d-%d-%s", dir, id, len(used), name)
@@ -477,6 +508,7 @@ report.pdf    Readable report of every record on the case.
 case.json     The same records as structured data, including raw RDAP responses.
 evidence/     Original uploaded files, byte-for-byte as uploaded.
 email/        Original email messages imported for analysis.
+correspondence/  Original .eml files of emails sent and replies received.
 letters/      The exact PDFs recorded when letters were marked as sent.
 SHA256SUMS    SHA-256 of every file above. Check with: sha256sum -c SHA256SUMS
 
