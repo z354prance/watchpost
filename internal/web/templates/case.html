@@ -55,6 +55,7 @@
 {{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
 <div class="grid main-side">
   <div class="stack">
+    {{with $d.Health}}{{if or .Failed .Stale}}<p class="notice"><b>Lookups need attention:</b> {{if .Failed}}{{.Failed}} unavailable{{end}}{{if and .Failed .Stale}}, {{end}}{{if .Stale}}{{.Stale}} out of date{{end}}. <a href="{{$base}}?tab=investigation#health">Review and retry</a></p>{{end}}{{end}}
     {{if $c.Summary}}<section class="card"><h2>Summary</h2><div class="pre">{{$c.Summary}}</div>{{if $c.Reporter}}<p class="small muted mt10">Reported by {{$c.Reporter}}</p>{{end}}</section>{{end}}
     {{if or $d.Pinned $d.PinnedLookups}}
     <section class="card"><h2>Key findings <span class="tiny">pinned</span></h2>
@@ -264,6 +265,24 @@
 {{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
 <div class="grid main-side"{{if $d.Running}} data-refresh{{end}}>
   <div class="stack">
+    {{with $d.Health}}{{if .Targets}}{{$h := .}}
+    <section class="card" id="health">
+      <h2>Lookup health
+        {{if $h.Problems}}<span class="tiny">{{if $h.Failed}}{{$h.Failed}} unavailable{{end}}{{if and $h.Failed (or $h.Stale $h.Missing)}} · {{end}}{{if $h.Stale}}{{$h.Stale}} out of date{{end}}{{if and $h.Stale $h.Missing}} · {{end}}{{if $h.Missing}}{{$h.Missing}} not run{{end}}</span>{{else}}<span class="chip ok plain">All current</span>{{end}}
+        {{if $h.Retry}}<form class="right" method="post" action="{{$base}}/lookups/retry">{{template "csrf" $u}}<button class="btn sm primary">Retry {{$h.Retry}}</button></form>{{end}}</h2>
+      <div class="scroll-x"><table class="small health">
+        <thead><tr><th>Target</th><th>DNS</th><th>RDAP</th><th>Network</th><th>Reputation</th><th></th></tr></thead>
+        <tbody>{{range $h.Targets}}{{$t := .}}
+        <tr><td><span class="mono break">{{.Target}}</span><div class="tiny">{{.Role}}</div></td>
+          {{range $k := (list "dns" "rdap" "network" "reputation")}}<td>{{$found := false}}{{range $t.Cells}}{{if eq .Kind $k}}{{$found = true}}
+            <a class="hs {{.State}}"{{if .LookupID}} href="#l{{.LookupID}}"{{end}} title="{{if .Error}}{{.Error}}{{else if .At}}{{time .At}}{{end}}">{{if eq .State "current"}}Current{{else if eq .State "stale"}}Out of date{{else if eq .State "failed"}}Unavailable{{else if eq .State "stuck"}}Stuck{{else if eq .State "running"}}Running…{{else}}Not run{{end}}</a>
+            {{if .At}}<div class="tiny">{{ago .At}}</div>{{end}}{{end}}{{end}}{{if not $found}}<span class="faint">—</span>{{end}}</td>{{end}}
+          <td>{{if and .Retry (gt (len $h.Targets) 1)}}<form method="post" action="{{$base}}/lookups/retry">{{template "csrf" $u}}<input type="hidden" name="target" value="{{.Target}}"><button class="linkbtn tiny">Retry {{.Retry}}</button></form>{{end}}</td></tr>
+        {{end}}</tbody>
+      </table></div>
+      <p class="tiny mt8">Out of date means the newest successful result is over 7 days old. Unavailable lookups recorded no result; they never count as a clean answer. Retry reruns everything that isn't current or running.</p>
+    </section>
+    {{end}}{{end}}
     <section class="card">
       <h2>Lookups</h2>
       {{with $d.LookupTarget}}

@@ -348,6 +348,7 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 	}
 	data["Comparable"] = compare
+	data["Health"] = lookupHealth(c, data["Lookups"].([]Lookup), data["Subdomains"].([]Subdomain), time.Now())
 	data["Linked"] = a.caseLibrary(ctx, c.ID)
 	data["Library"] = a.library(ctx, true, "")
 	data["Citations"] = a.citations(ctx, c.ID)

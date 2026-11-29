@@ -457,3 +457,12 @@ html[data-theme="system"] .pills a.on { color: var(--bg); }
 .tabs.admin-tabs { flex-wrap: wrap; overflow: visible; row-gap: 0; }
 .tabs.admin-tabs a { padding: 8px 12px; font-size: 13.5px; }
 @media (max-width: 720px) { .tabs.admin-tabs { flex-wrap: nowrap; overflow-x: auto; } }
+table.health td { vertical-align: top; }
+.hs { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; text-decoration: none; }
+a.hs:hover { text-decoration: none; filter: brightness(.95); }
+.hs.current { background: var(--ok-soft); color: var(--ok); }
+.hs.stale { background: var(--warn-soft); color: var(--warn); }
+.hs.failed, .hs.stuck { background: var(--bad-soft); color: var(--bad); }
+.hs.running { background: var(--brand-soft); color: var(--brand); }
+.hs.missing { background: var(--line-2); color: var(--muted); }
+.faint { color: var(--faint); }

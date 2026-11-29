@@ -266,6 +266,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /cases/{ref}/subdomains/{id}/remove", u(a.subdomainRemove))
 	mux.HandleFunc("POST /cases/{ref}/lookups/{id}/pin", u(a.lookupPin))
 	mux.HandleFunc("GET /cases/{ref}/live", u(a.caseLive))
+	mux.HandleFunc("POST /cases/{ref}/lookups/retry", u(a.lookupRetry))
 	mux.HandleFunc("GET /cases/{ref}/compare", u(a.lookupCompare))
 	mux.HandleFunc("POST /cases/{ref}/transfer", u(a.caseTransfer))
 	mux.HandleFunc("POST /cases/{ref}/summary", u(a.summarySave))
