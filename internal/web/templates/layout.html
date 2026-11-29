@@ -20,6 +20,7 @@
       <a href="/cases" class="{{if eq .Section "cases"}}on{{end}}">Cases</a>
       <a href="/calendar" class="{{if eq .Section "calendar"}}on{{end}}">Calendar{{if .Counts.Overdue}}<span class="dot bad">{{.Counts.Overdue}}</span>{{end}}</a>
       <a href="/tools/url" class="{{if eq .Section "tools"}}on{{end}}">URL inspector</a>
+      <a href="/indicators" class="{{if eq .Section "indicators"}}on{{end}}">Indicators</a>
       <a href="/library" class="{{if eq .Section "library"}}on{{end}}">Library</a>
       {{if .User.IsAdmin}}<a href="/admin" class="{{if eq .Section "admin"}}on{{end}}">Admin</a>{{end}}
     </nav>

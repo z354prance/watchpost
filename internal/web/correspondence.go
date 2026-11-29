@@ -278,7 +278,8 @@ func (a *App) letterView(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	lh := a.letterhead(r.Context(), l.LetterheadID)
-	a.render(w, r, u, "letter", "Letter · "+c.Ref, map[string]any{"Section": "cases", "Case": c, "Letter": l, "Letterhead": lh, "Letterheads": a.letterheads(r.Context(), true), "AIReady": l.Status == "draft" && a.aiAvailable(r.Context(), u),
+	_, canTrack := takedownTarget(c)
+	a.render(w, r, u, "letter", "Letter · "+c.Ref, map[string]any{"CanTrack": canTrack && !a.takedownWatch(r.Context(), c.ID).Active(), "Section": "cases", "Case": c, "Letter": l, "Letterhead": lh, "Letterheads": a.letterheads(r.Context(), true), "AIReady": l.Status == "draft" && a.aiAvailable(r.Context(), u),
 		"Channels": channels, "Prompts": strings.Contains(l.Body+l.Subject, "[")})
 }
 
@@ -427,7 +428,15 @@ func (a *App) letterSent(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	a.event(r.Context(), c.ID, u.ID, "letter sent", fmt.Sprintf("by %s to %s: %s (PDF SHA-256 %s)", ch, fallback(l.Recipient, "recipient"), l.Subject, hex.EncodeToString(sum[:])))
-	flash(w, "Recorded as sent. The letter is locked, its PDF is kept, and it now appears in the conversation.")
+	msg := "Recorded as sent. The letter is locked, its PDF is kept, and it now appears in the conversation."
+	if r.FormValue("track") == "on" {
+		if tw := a.takedownWatch(r.Context(), c.ID); !tw.Active() {
+			if err := a.startTakedown(r.Context(), c, u, 6, 30); err == nil {
+				msg += " Takedown tracking started."
+			}
+		}
+	}
+	flash(w, msg)
 	var eid int64
 	a.db().QueryRowContext(r.Context(), `SELECT id FROM emails WHERE letter_id=$1`, l.ID).Scan(&eid)
 	http.Redirect(w, r, fmt.Sprintf("/cases/%s/emails/%d#m%d", c.Ref, eid, eid), http.StatusSeeOther)

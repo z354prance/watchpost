@@ -14,7 +14,7 @@
     <label><input type="radio" name="kind" value="email"{{if eq $d.Kind "email"}} checked{{end}}>Email<span>A sender or message</span></label>
     <label><input type="radio" name="kind" value="complaint"{{if eq $d.Kind "complaint"}} checked{{end}}>Complaint<span>A report with no single target</span></label>
   </div>
-  <div class="field"><label for="target">Target</label><input id="target" name="target" type="text" value="{{$d.Target}}" placeholder="example.com, 203.0.113.7, https://…, or sender@example.com" autofocus>
+  <div class="field"><label for="target">Target</label><input id="target" name="target" type="text" data-dupcheck value="{{$d.Target}}" placeholder="example.com, 203.0.113.7, https://…, or sender@example.com" autofocus>
     <div class="hint">Not needed for complaints. Nothing is visited; lookups are passive and only run when asked.</div></div>
   <div class="field"><label for="title">Title</label><input id="title" name="title" type="text" maxlength="200" placeholder="{{with $d.Preset}}{{.TitlePrefix}}…{{else}}Leave blank to use the target{{end}}"></div>
   <div class="field"><label for="summary">What was reported?</label><textarea id="summary" name="summary" placeholder="What happened, who reported it, and anything you already know.">{{with $d.Preset}}{{.Summary}}{{end}}</textarea></div>

@@ -75,3 +75,5 @@
           </div>
         </div>
 {{end}}
+
+{{define "intelnav"}}<nav class="tabs"><a href="/indicators" class="{{if eq . "indicators"}}on{{end}}">Indicators</a><a href="/providers" class="{{if eq . "providers"}}on{{end}}">Providers</a></nav>{{end}}

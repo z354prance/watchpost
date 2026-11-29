@@ -13,7 +13,7 @@ import (
 )
 
 func (a *App) lookups(ctx context.Context, caseID int64) []Lookup {
-	rows, err := a.db().QueryContext(ctx, `SELECT l.id, l.kind, l.target, l.status, l.result, l.error, `+who("u")+`, l.started_at, l.completed_at, l.schedule_id IS NOT NULL, l.pinned
+	rows, err := a.db().QueryContext(ctx, `SELECT l.id, l.kind, l.target, l.status, l.result, l.error, `+who("u")+`, l.started_at, l.completed_at, (l.schedule_id IS NOT NULL OR l.takedown), l.pinned
 		FROM lookups l LEFT JOIN users u ON u.id=l.requested_by WHERE l.case_id=$1 ORDER BY l.started_at DESC LIMIT 200`, caseID)
 	if err != nil {
 		a.log.Print(err)
@@ -146,6 +146,7 @@ func (a *App) startLookupsFor(caseID int64, rawTarget string, userID int64, kind
 			if _, err := a.db().Exec(`UPDATE lookups SET status=$1, result=$2, error=$3, completed_at=now() WHERE id=$4`, status, raw, clip(msg, 1000), id); err != nil {
 				a.log.Printf("lookup update: %v", err)
 			}
+			a.scheduleIndex(caseID)
 		}(id, k)
 	}
 }

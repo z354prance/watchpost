@@ -1,0 +1,35 @@
+{{define "content"}}
+{{$d := .Data}}{{$q := $d.Q}}
+<div class="head"><div class="grow"><h1>Indicators</h1><div class="sub">Domains, IP addresses, URLs, email addresses and file hashes found across {{$d.Total}} distinct indicator(s) in cases. Kept up to date from each case's target, subdomains, lookups, analysed emails, replies and evidence.</div></div>
+  <a class="btn" href="/indicators.csv?{{$d.RawQuery}}">Export CSV</a></div>
+{{template "intelnav" $d.Tab}}
+{{with $d.Detail}}
+<section class="card mb14">
+  <h2><span class="kind">{{.Kind}}</span> <span class="mono break">{{.Value}}</span> <a class="right small" href="/cases?view=all&amp;indicator={{.Kind}}:{{.Value}}">Open as a case list</a></h2>
+  <table class="small"><thead><tr><th>Case</th><th>Status</th><th class="hide-sm">Owner</th><th>Found in</th><th class="hide-sm">First seen</th></tr></thead><tbody>
+  {{range .Cases}}<tr><td><a href="/cases/{{.Ref}}">{{.Ref}}</a> {{.Title}}</td><td>{{template "status" .Status}}</td><td class="hide-sm">{{if .Owner}}{{.Owner}}{{else}}<span class="empty">Unassigned</span>{{end}}</td><td>{{.Sources}}</td><td class="hide-sm nowrap">{{date .FirstSeen}}</td></tr>{{end}}
+  </tbody></table>
+</section>
+{{end}}
+<form class="card u4" method="get" action="/indicators">
+  <div class="fields filters">
+    <div><label for="iq">Contains</label><input id="iq" type="search" name="q" value="{{$q.Get "q"}}" placeholder="example.com, 203.0.113., @gmail.com, sha256…"></div>
+    <div><label for="ik">Type</label><select id="ik" name="kind"><option value="">Any</option>{{range $d.Kinds}}<option value="{{.}}"{{if eq ($q.Get "kind") .}} selected{{end}}>{{if eq . "sha256"}}File SHA-256{{else if eq . "ip"}}IP address{{else if eq . "url"}}URL{{else}}{{title .}}{{end}}</option>{{end}}</select></div>
+    <div><label for="ic">Case</label><input id="ic" type="text" name="case" value="{{$q.Get "case"}}" placeholder="WP-1001"></div>
+    <div class="checks"><label class="check small"><input type="checkbox" name="shared" value="1"{{if eq ($q.Get "shared") "1"}} checked{{end}}> In more than one case</label>
+      <label class="check small"><input type="checkbox" name="open" value="1"{{if eq ($q.Get "open") "1"}} checked{{end}}> Open cases only</label></div>
+    <div><button class="btn">Filter</button></div>
+  </div>
+</form>
+<section class="card flush">
+  <table>
+    <thead><tr><th>Indicator</th><th>Cases</th><th class="hide-sm">Open</th><th class="hide-sm">Case references</th><th class="hide-sm">First seen</th></tr></thead>
+    <tbody>
+    {{range $d.Rows}}<tr><td><span class="kind">{{.Kind}}</span> <a class="mono break" href="/indicators?kind={{.Kind}}&amp;value={{.Value}}">{{short .Value 90}}</a></td>
+      <td>{{if gt .Cases 1}}<b>{{.Cases}}</b>{{else}}{{.Cases}}{{end}}</td><td class="hide-sm">{{.Open}}</td><td class="hide-sm small mono">{{short .Refs 60}}</td><td class="hide-sm nowrap small">{{date .FirstSeen}}</td></tr>
+    {{else}}<tr><td colspan="5" class="empty">No indicators match.</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+<p class="tiny mt8">Showing up to 500, most-shared first. The CSV export has every match. Values that start with characters spreadsheets treat as formulas are prefixed with an apostrophe.</p>
+{{end}}

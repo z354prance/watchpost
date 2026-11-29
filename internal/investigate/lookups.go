@@ -383,3 +383,6 @@ func vcard(v any) (name, email string) {
 	}
 	return
 }
+
+// RegistrableGuess is registrableGuess for other packages.
+func RegistrableGuess(host string) string { return registrableGuess(host) }

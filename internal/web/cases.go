@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/netip"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
@@ -72,6 +73,19 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 	if t := strings.TrimSpace(q.Get("tag")); t != "" {
 		where = append(where, "EXISTS(SELECT 1 FROM case_tags t WHERE t.case_id=c.id AND t.tag="+arg(strings.ToLower(t))+")")
 	}
+	var filterNote string
+	for _, role := range []string{"registrar", "network"} {
+		if v := strings.TrimSpace(q.Get(role)); v != "" {
+			where = append(where, "EXISTS(SELECT 1 FROM case_providers p WHERE p.case_id=c.id AND p.role='"+role+"' AND p.name="+arg(v)+")")
+			filterNote = map[string]string{"registrar": "Registrar", "network": "Hosting network"}[role] + ": " + v
+		}
+	}
+	if v := q.Get("indicator"); v != "" {
+		if k, val, ok := strings.Cut(v, ":"); ok && oneOf(k, indicatorKinds) {
+			where = append(where, "EXISTS(SELECT 1 FROM case_indicators i WHERE i.case_id=c.id AND i.kind="+arg(k)+" AND i.value="+arg(val)+")")
+			filterNote = "Indicator: " + val
+		}
+	}
 	search := strings.TrimSpace(q.Get("q"))
 	if search != "" {
 		like := arg("%" + strings.ReplaceAll(strings.ReplaceAll(search, `\`, `\\`), "%", `\%`) + "%")
@@ -94,7 +108,12 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	a.render(w, r, u, "cases", "Cases", map[string]any{"Section": "cases", "Cases": cases, "View": view, "Q": q,
 		"Kinds": kinds, "Statuses": statuses, "Priorities": priorities, "Views": a.caseViews(r.Context(), u), "Groups": a.groups(r.Context()),
-		"RawQuery": r.URL.RawQuery})
+		"RawQuery": r.URL.RawQuery, "FilterNote": filterNote, "People": peopleOrNil(a, r), "Outcomes": outcomes})
+}
+
+func peopleOrNil(a *App, r *http.Request) []Person {
+	p, _ := a.people(r.Context(), true)
+	return p
 }
 
 func (a *App) caseNew(w http.ResponseWriter, r *http.Request, u *User) {
@@ -170,6 +189,22 @@ func (a *App) caseCreate(w http.ResponseWriter, r *http.Request, u *User) {
 	var assignee any
 	if id := formID(r.FormValue("assignee")); id > 0 {
 		assignee = id
+	}
+	if r.FormValue("confirm_duplicate") != "1" {
+		if dups := a.findDuplicates(r.Context(), kind, target); len(dups) > 0 {
+			var fields [][2]string
+			for k, vs := range r.PostForm {
+				if k == "csrf" || k == "confirm_duplicate" {
+					continue
+				}
+				for _, v := range vs {
+					fields = append(fields, [2]string{k, v})
+				}
+			}
+			sort.Slice(fields, func(i, j int) bool { return fields[i][0] < fields[j][0] })
+			a.render(w, r, u, "case_duplicate", "Possible duplicate", map[string]any{"Section": "cases", "Matches": dups, "Fields": fields, "Target": target, "Kind": kind})
+			return
+		}
 	}
 	var id int64
 	var ref string
@@ -348,6 +383,11 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 	}
 	data["Comparable"] = compare
+	data["Takedown"] = a.takedownWatch(ctx, c.ID)
+	if t, ok := takedownTarget(c); ok {
+		data["TakedownTarget"] = t
+	}
+	data["TakedownEvery"], data["TakedownDays"] = takedownEvery, takedownDays
 	data["Health"] = lookupHealth(c, data["Lookups"].([]Lookup), data["Subdomains"].([]Subdomain), time.Now())
 	data["Linked"] = a.caseLibrary(ctx, c.ID)
 	data["Library"] = a.library(ctx, true, "")

@@ -145,6 +145,68 @@
     document.addEventListener("visibilitychange", function () { if (!document.hidden) poll(); });
   }
 
+  // Bulk actions on the case list: show the field for the chosen action and
+  // keep the selected count and confirmation text current.
+  var bulk = document.querySelector("form[data-bulk]");
+  if (bulk) {
+    var boxes = function () { return document.querySelectorAll('input[name=ids][form="bulk"]'); };
+    var actionSel = bulk.querySelector("[data-bulk-action]");
+    var all = document.querySelector("[data-bulk-all]");
+    var labels = { assign: "Assign", tag: "Tag", group: "Move", status: "Change the status of", close: "Close" };
+    var sync = function () {
+      var n = 0;
+      boxes().forEach(function (b) { if (b.checked) n++; });
+      bulk.querySelector("[data-bulk-count]").textContent = n;
+      bulk.classList.toggle("active", n > 0);
+      var act = actionSel.value;
+      bulk.querySelectorAll("[data-for]").forEach(function (el) { el.hidden = el.getAttribute("data-for") !== act; });
+      bulk.querySelector("button").disabled = n === 0 || !act;
+      bulk.setAttribute("data-confirm", (labels[act] || "Change") + " " + n + " case" + (n === 1 ? "" : "s") + "?");
+      if (all) all.checked = n > 0 && n === boxes().length;
+    };
+    document.addEventListener("change", function (e) {
+      if (e.target === all) boxes().forEach(function (b) { b.checked = all.checked; });
+      if (e.target === all || e.target.name === "ids" || e.target === actionSel) sync();
+    });
+    sync();
+  }
+
+  // New case form: warn while typing if the target is already in a case.
+  var dup = document.querySelector("input[data-dupcheck]");
+  if (dup) {
+    var hint = document.createElement("div");
+    hint.className = "dup-hint"; hint.hidden = true; hint.setAttribute("role", "status");
+    dup.parentNode.appendChild(hint);
+    var dupTimer = null;
+    var check = function () {
+      var kindEl = dup.form.querySelector("input[name=kind]:checked");
+      var v = dup.value.trim();
+      if (!v || !kindEl || kindEl.value === "complaint") { hint.hidden = true; return; }
+      fetch("/cases/check?kind=" + encodeURIComponent(kindEl.value) + "&target=" + encodeURIComponent(v), { credentials: "same-origin" })
+        .then(function (r) { return r.ok ? r.json() : { matches: [] }; })
+        .then(function (d) {
+          hint.textContent = "";
+          if (!d.matches || !d.matches.length) { hint.hidden = true; return; }
+          var b = document.createElement("b");
+          b.textContent = "Already in " + d.matches.length + " case" + (d.matches.length > 1 ? "s" : "") + ": ";
+          hint.appendChild(b);
+          d.matches.slice(0, 5).forEach(function (m, i) {
+            if (i) hint.appendChild(document.createTextNode(" · "));
+            var a = document.createElement("a");
+            a.href = "/cases/" + m.Ref; a.target = "_blank"; a.rel = "noopener";
+            a.textContent = m.Ref + " " + m.Title;
+            hint.appendChild(a);
+            hint.appendChild(document.createTextNode(" (" + m.Why.toLowerCase() + ", " + m.Status + ")"));
+          });
+          hint.hidden = false;
+        }).catch(function () {});
+    };
+    var later = function () { clearTimeout(dupTimer); dupTimer = setTimeout(check, 500); };
+    dup.addEventListener("input", later);
+    dup.form.addEventListener("change", function (e) { if (e.target.name === "kind") later(); });
+    if (dup.value) later();
+  }
+
   // "/" focuses search.
   document.addEventListener("keydown", function (e) {
     if (e.key === "/" && !e.target.closest("input, textarea, select")) {

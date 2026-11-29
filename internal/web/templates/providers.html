@@ -1,0 +1,33 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="head"><div class="grow"><h1>Providers</h1><div class="sub">How registrars and hosting networks respond to your reports, from each case's lookups, sent letters and takedown tracking.</div></div></div>
+{{template "intelnav" $d.Tab}}
+<div class="pills">
+  <a href="/providers?role=registrar&amp;days={{$d.Days}}" class="{{if eq $d.Role "registrar"}}on{{end}}">Registrars</a>
+  <a href="/providers?role=network&amp;days={{$d.Days}}" class="{{if eq $d.Role "network"}}on{{end}}">Hosting networks</a>
+  <span class="pill-sep"></span>
+  <a href="/providers?role={{$d.Role}}&amp;days=90" class="{{if eq $d.Days 90}}on{{end}}">90 days</a>
+  <a href="/providers?role={{$d.Role}}&amp;days=365" class="{{if eq $d.Days 365}}on{{end}}">A year</a>
+  <a href="/providers?role={{$d.Role}}" class="{{if eq $d.Days 0}}on{{end}}">All time</a>
+</div>
+<section class="card flush">
+  <table>
+    <thead><tr><th>{{if eq $d.Role "registrar"}}Registrar{{else}}Network{{end}}</th><th>Cases</th><th class="hide-sm">Open</th><th>Reported</th><th class="hide-sm">Tracked</th><th>Taken down</th><th>Median time</th><th class="hide-sm">No action in 7 days</th><th class="hide-sm">Latest case</th></tr></thead>
+    <tbody>
+    {{range $d.Rows}}<tr><td><a href="/cases?view=all&amp;{{$d.Role}}={{.Name}}"><b>{{.Name}}</b></a></td><td>{{.Cases}}</td><td class="hide-sm">{{.Open}}</td><td>{{.Reported}}</td><td class="hide-sm">{{.Tracked}}</td>
+      <td>{{if ge .Rate 0}}{{.Down}} <span class="tiny">({{.Rate}}%)</span>{{else}}<span class="empty">—</span>{{end}}</td>
+      <td class="nowrap">{{with .MedianHours}}{{hours .}}{{else}}<span class="empty">—</span>{{end}}</td>
+      <td class="hide-sm">{{if .NoAction}}<span class="chip bad plain">{{.NoAction}}</span>{{else}}0{{end}}</td><td class="hide-sm nowrap small">{{date .LastCase}}</td></tr>
+    {{else}}<tr><td colspan="9" class="empty">No {{if eq $d.Role "registrar"}}registrars{{else}}networks{{end}} identified yet. They come from successful RDAP lookups (registrars) and network lookups of the target's addresses (hosting networks).</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+<div class="grid g2 mt14">
+  <section class="card"><h2>How it's counted</h2><ul class="list small">
+    <li><b>Reported</b>: cases with at least one letter recorded as sent.</li>
+    <li><b>Tracked</b>: reported cases with takedown tracking. The takedown rate is out of these, since untracked cases can't show a takedown.</li>
+    <li><b>Median time</b>: from the first letter sent to a confirmed takedown.</li>
+    <li><b>No action in 7 days</b>: tracked cases not taken down within 7 days of the first report.</li></ul></section>
+  <section class="card"><h2>Reading this</h2><p class="small">Names come from RDAP and Team Cymru data, so one company can appear under more than one name. A case can count for a registrar and a network at the same time. Use this to spot who needs escalating, not as proof on its own.</p></section>
+</div>
+{{end}}

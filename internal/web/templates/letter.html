@@ -51,6 +51,7 @@
       <form class="mt10" method="post" action="{{$base}}/sent">{{template "csrf" $u}}
         <div class="field"><label for="ch">Sent by</label><select id="ch" name="channel">{{range $d.Channels}}<option>{{.}}</option>{{end}}</select></div>
         <div class="field"><label for="rd">Reply expected by (optional)</label><input id="rd" type="date" name="response_due"></div>
+        {{if $d.CanTrack}}<label class="check small"><input type="checkbox" name="track" checked> Start takedown tracking (checks every 6 hours for 30 days)</label>{{end}}
         <label class="check small"><input type="checkbox" name="confirm"> I sent the saved version of this letter</label>
         <button class="btn primary mt10">Record as sent</button>
       </form>

@@ -123,6 +123,7 @@ func (a *App) event(ctx context.Context, caseID int64, actor int64, action, deta
 	if _, err := a.db().ExecContext(ctx, `INSERT INTO events (case_id, actor_id, action, detail) VALUES ($1,$2,$3,$4)`, cid, who, action, detail); err != nil {
 		a.log.Printf("event: %v", err)
 	}
+	a.scheduleIndex(caseID)
 }
 
 func formID(s string) int64 {
@@ -209,6 +210,19 @@ func (a *App) funcs() template.FuncMap {
 			return string(r[:n]) + "…"
 		},
 		"list": func(v ...string) []string { return v },
+		"hours": func(h *float64) string {
+			if h == nil {
+				return ""
+			}
+			switch v := *h; {
+			case v < 1:
+				return fmt.Sprintf("%d min", int(v*60+0.5))
+			case v < 48:
+				return fmt.Sprintf("%.1f h", v)
+			default:
+				return fmt.Sprintf("%.1f days", v/24)
+			}
+		},
 		"dict": func(kv ...any) map[string]any {
 			m := map[string]any{}
 			for i := 0; i+1 < len(kv); i += 2 {

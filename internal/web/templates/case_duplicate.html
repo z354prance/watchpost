@@ -1,0 +1,18 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}
+<div class="crumbs"><a href="/cases/new">← New case</a></div>
+<div class="head"><div class="grow"><h1>This may already be a case</h1>
+  <div class="sub">{{len $d.Matches}} open or recently closed case(s) already involve <span class="mono">{{$d.Target}}</span>. Nothing has been created yet.</div></div></div>
+<section class="card flush mb14">
+  <table><thead><tr><th>Case</th><th>Why it matched</th><th>Status</th><th class="hide-sm">Owner</th></tr></thead><tbody>
+  {{range $d.Matches}}<tr><td><a class="case-title" href="/cases/{{.Ref}}" target="_blank" rel="noopener">{{.Ref}} {{.Title}}</a></td><td>{{.Why}}<div class="tiny mono break">{{.Value}}</div></td>
+    <td>{{template "status" .Status}}{{if .Closed}} <span class="tiny">{{date .Closed}}</span>{{end}}</td><td class="hide-sm">{{if .Owner}}{{.Owner}}{{else}}<span class="empty">Unassigned</span>{{end}}</td></tr>{{end}}
+  </tbody></table>
+</section>
+<div class="row-actions">
+  <form method="post" action="/cases">{{template "csrf" $u}}{{range $d.Fields}}<input type="hidden" name="{{index . 0}}" value="{{index . 1}}">{{end}}<input type="hidden" name="confirm_duplicate" value="1">
+    <button class="btn primary">Create a new case anyway</button></form>
+  {{with index $d.Matches 0}}<a class="btn" href="/cases/{{.Ref}}">Go to {{.Ref}}</a>{{end}}
+</div>
+<p class="tiny mt10">If you create it anyway, you can link the cases afterwards from either case.</p>
+{{end}}
