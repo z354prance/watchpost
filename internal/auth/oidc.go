@@ -37,11 +37,11 @@ type Provider struct {
 	cfg    Config
 	client *http.Client
 
-	mu        sync.Mutex
-	meta      *metadata
-	metaAt    time.Time
-	keys      map[string]*rsa.PublicKey
-	keysAt    time.Time
+	mu     sync.Mutex
+	meta   *metadata
+	metaAt time.Time
+	keys   map[string]*rsa.PublicKey
+	keysAt time.Time
 }
 
 type metadata struct {

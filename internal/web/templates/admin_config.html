@@ -1,0 +1,18 @@
+{{define "content"}}
+{{$d := .Data}}
+{{template "adminnav" $d.Admin}}
+<div class="pills"><a href="/admin/config" class="{{if not $d.Area}}on{{end}}">All</a>{{range $d.Areas}}<a href="/admin/config?area={{.}}" class="{{if eq . $d.Area}}on{{end}}">{{.}}</a>{{end}}</div>
+<section class="card flush">
+  <table>
+    <thead><tr><th>When</th><th>Who</th><th>What</th><th>Changes</th></tr></thead>
+    <tbody>
+    {{range $d.Changes}}
+    <tr><td class="nowrap small"><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></td><td class="nowrap">{{.Actor}}</td><td><b>{{.Area}}</b><div class="small muted">{{.Item}}</div></td>
+      <td class="small">{{if not .Before}}<span class="chip new plain">Created</span>{{else if not .After}}<span class="chip closed plain">Removed</span>{{end}}
+        {{range .Fields}}<div class="diffrow"><span class="mono">{{.Field}}</span>: {{if .Before}}<span class="del">{{short .Before 160}}</span>{{end}}{{if .After}} → <span class="ins">{{short .After 160}}</span>{{end}}</div>{{end}}</td></tr>
+    {{else}}<tr><td colspan="4" class="empty">No shared settings have changed yet.</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+<p class="tiny mt8">Covers people, letter templates, letterhead, checklists, presets, note templates, the library, groups and AI settings. Keys and secrets are never recorded.</p>
+{{end}}

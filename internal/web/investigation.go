@@ -13,7 +13,7 @@ import (
 )
 
 func (a *App) lookups(ctx context.Context, caseID int64) []Lookup {
-	rows, err := a.db().QueryContext(ctx, `SELECT l.id, l.kind, l.target, l.status, l.result, l.error, `+who("u")+`, l.started_at, l.completed_at, l.schedule_id IS NOT NULL
+	rows, err := a.db().QueryContext(ctx, `SELECT l.id, l.kind, l.target, l.status, l.result, l.error, `+who("u")+`, l.started_at, l.completed_at, l.schedule_id IS NOT NULL, l.pinned
 		FROM lookups l LEFT JOIN users u ON u.id=l.requested_by WHERE l.case_id=$1 ORDER BY l.started_at DESC LIMIT 200`, caseID)
 	if err != nil {
 		a.log.Print(err)
@@ -25,7 +25,7 @@ func (a *App) lookups(ctx context.Context, caseID int64) []Lookup {
 		var l Lookup
 		var raw []byte
 		var done any
-		rows.Scan(&l.ID, &l.Kind, &l.Target, &l.Status, &raw, &l.Error, &l.By, &l.StartedAt, &done, &l.Scheduled)
+		rows.Scan(&l.ID, &l.Kind, &l.Target, &l.Status, &raw, &l.Error, &l.By, &l.StartedAt, &done, &l.Scheduled, &l.Pinned)
 		if t, ok := done.(time.Time); ok {
 			l.CompletedAt = &t
 		}

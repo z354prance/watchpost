@@ -1,0 +1,31 @@
+{{define "content"}}
+{{$d := .Data}}
+{{template "adminnav" $d.Admin}}
+<div class="pills">
+  <a href="?days=7" class="{{if eq $d.Days 7}}on{{end}}">7 days</a><a href="?days=30" class="{{if eq $d.Days 30}}on{{end}}">30 days</a>
+  <a href="?days=90" class="{{if eq $d.Days 90}}on{{end}}">90 days</a><a href="?days=365" class="{{if eq $d.Days 365}}on{{end}}">A year</a></div>
+<div class="stats">
+  <div class="stat"><b>{{$d.Totals.Open}}</b><span>Open, assigned</span></div>
+  <div class="stat{{if $d.Unassigned}} alert{{end}}"><b>{{$d.Unassigned}}</b><span>Open, unassigned</span></div>
+  <div class="stat{{if $d.Totals.Overdue}} alert{{end}}"><b>{{$d.Totals.Overdue}}</b><span>Past due date</span></div>
+  <div class="stat"><b>{{$d.Aging}}</b><span>Open over 30 days</span></div>
+  <div class="stat"><b>{{$d.Totals.Closed}}</b><span>Closed in {{$d.Days}} days</span></div>
+</div>
+<div class="grid main-side">
+  <section class="card flush">
+    <table>
+      <thead><tr><th>Investigator</th><th>Open</th><th>Past due</th><th>Urgent</th><th class="hide-sm">Oldest open</th><th>Closed</th><th class="hide-sm">Reopened</th><th class="hide-sm">Decisions</th><th class="hide-sm">Notes</th></tr></thead>
+      <tbody>
+      {{range $d.Rows}}<tr><td><b>{{.Name}}</b>{{if .Away}}{{if not (overdue .Away)}} <span class="tag">away until {{.Away}}</span>{{end}}{{end}}</td><td><a href="/cases?view=active">{{.Open}}</a></td>
+        <td>{{if .Overdue}}<span class="chip bad plain">{{.Overdue}}</span>{{else}}0{{end}}</td><td>{{.Urgent}}</td><td class="hide-sm">{{if .Oldest}}{{.Oldest}} days{{else}}—{{end}}</td>
+        <td>{{.Closed}}</td><td class="hide-sm">{{.Reopened}}</td><td class="hide-sm">{{.Decisions}}</td><td class="hide-sm">{{.Notes}}</td></tr>{{end}}
+      </tbody>
+    </table>
+  </section>
+  <aside class="stack">
+    <section class="card"><h2>Outcomes ({{$d.Days}} days)</h2>
+      <ul class="list small">{{range $d.Outcomes}}<li class="item-head"><span>{{if .Outcome}}{{.Outcome}}{{else}}(none recorded){{end}}</span><b class="right">{{.N}}</b></li>{{else}}<li class="empty">No cases closed.</li>{{end}}</ul></section>
+    <section class="card"><h2>Reading this</h2><p class="small">Closed counts the person who recorded each closure. This is activity reporting, not a measure of effort: complex cases take longer.</p></section>
+  </aside>
+</div>
+{{end}}

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/mail"
 	"strings"
+	"time"
 )
 
 func (a *App) adminUsers(w http.ResponseWriter, r *http.Request, u *User) {
@@ -12,7 +13,10 @@ func (a *App) adminUsers(w http.ResponseWriter, r *http.Request, u *User) {
 		a.fail(w, err)
 		return
 	}
-	var stats struct{ Cases, Files int64; Bytes int64 }
+	var stats struct {
+		Cases, Files int64
+		Bytes        int64
+	}
 	a.db().QueryRowContext(r.Context(), `SELECT (SELECT count(*) FROM cases), (SELECT count(*) FROM files), COALESCE((SELECT sum(size) FROM files),0)
 		+ COALESCE((SELECT sum(size) FROM exports),0)`).Scan(&stats.Cases, &stats.Files, &stats.Bytes)
 	a.render(w, r, u, "admin_users", "People", map[string]any{"Section": "admin", "Admin": "users", "People": people, "Stats": stats,
@@ -37,6 +41,7 @@ func (a *App) adminUserAdd(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	a.event(r.Context(), 0, u.ID, "person added", email+" as "+role)
+	a.configChange(r.Context(), u, "People", email, nil, map[string]any{"email": email, "role": role, "active": true})
 	flash(w, email+" can now sign in with company SSO.")
 	http.Redirect(w, r, "/admin", http.StatusSeeOther)
 }
@@ -53,6 +58,10 @@ func (a *App) adminUserUpdate(w http.ResponseWriter, r *http.Request, u *User) {
 		http.Redirect(w, r, "/admin", http.StatusSeeOther)
 		return
 	}
+	before := a.snapshotRow(r.Context(), `SELECT role, active, name FROM users WHERE id=$1`, id)
+	defer func() {
+		a.configChange(r.Context(), u, "People", email, before, a.snapshotRow(r.Context(), `SELECT role, active, name FROM users WHERE id=$1`, id))
+	}()
 	switch r.FormValue("action") {
 	case "make_admin":
 		a.db().ExecContext(r.Context(), `UPDATE users SET role='admin' WHERE id=$1`, id)
@@ -92,5 +101,6 @@ func (a *App) adminActivity(w http.ResponseWriter, r *http.Request, u *User) {
 	} else {
 		events = a.events(r.Context(), `ORDER BY e.created_at DESC LIMIT 500`)
 	}
-	a.render(w, r, u, "admin_activity", "Activity", map[string]any{"Section": "admin", "Admin": "activity", "Events": events, "Q": q})
+	a.render(w, r, u, "admin_activity", "Activity", map[string]any{"Section": "admin", "Admin": "activity", "Events": events, "Q": q,
+		"Archives": a.archives(r.Context()), "ArchiveMax": time.Now().AddDate(0, 0, -90).Format("2006-01-02")})
 }

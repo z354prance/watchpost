@@ -7,6 +7,7 @@
   </div>
 </div>
 
+{{if .User.Away}}<p class="notice info mb14">You're marked as away until {{.User.Away}}. <a href="/account">Change</a></p>{{end}}
 <div class="stats">
   <a class="stat" href="/cases?view=mine"><b>{{$d.Stats.Mine}}</b><span>Assigned to me</span></a>
   <a class="stat" href="/cases?view=active"><b>{{$d.Stats.Open}}</b><span>Open cases</span></a>
@@ -17,10 +18,17 @@
 
 <div class="grid main-side">
   <div class="stack">
-    {{if or $d.Mentions $d.Escalations $d.DueFollowups}}
+    {{if or $d.Mentions $d.Escalations $d.DueFollowups $d.Reviews}}
     <section class="card">
       <h2>Needs attention</h2>
       <ul class="list">
+        {{range $d.Reviews}}
+        <li>
+          <div class="item-head"><span class="chip waiting">Review</span><a href="/cases/{{.CaseRef}}?tab=decisions"><b>{{.CaseRef}}</b> · {{.CaseTitle}}</a><span class="tiny right">{{ago .CreatedAt}}</span></div>
+          <div class="small muted">{{.RequestedBy}} asked you to review a {{.Category}} decision</div>
+          <div>{{short .Rationale 200}}</div>
+        </li>
+        {{end}}
         {{range $d.Escalations}}
         <li>
           <div class="item-head"><span class="chip urgent">Escalation</span><a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b> · {{.CaseTitle}}</a><span class="tiny right">{{ago .CreatedAt}}</span></div>
@@ -59,6 +67,14 @@
   </div>
 
   <aside class="stack">
+    {{if $d.GroupQueue}}
+    <section class="card">
+      <h2>Your groups' queue <a class="right small" href="/cases?view=mygroups">All</a></h2>
+      <ul class="list">{{range $d.GroupQueue}}<li><div class="item-head"><a class="case-title" href="/cases/{{.Ref}}">{{.Title}}</a></div>
+        <div class="item-head small"><span class="ref">{{.Ref}}</span><span class="chip {{.Priority}}">{{title .Priority}}</span>
+          <form class="right" method="post" action="/cases/{{.Ref}}/claim">{{template "csrf" $.User}}<input type="hidden" name="return" value="/"><button class="btn sm">Take it</button></form></div></li>{{end}}</ul>
+    </section>
+    {{end}}
     <section class="card">
       <h2>Unassigned <a class="right small" href="/cases?view=unassigned">All</a></h2>
       {{if $d.Unassigned}}

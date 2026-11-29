@@ -1,0 +1,61 @@
+{{define "content"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$s := $d.S}}{{$base := printf "/cases/%s" $c.Ref}}
+<div class="crumbs"><a href="{{$base}}">← {{$c.Ref}}</a></div>
+<div class="head"><div class="grow"><h1>Assistant suggestions</h1>
+  <div class="sub">{{$d.Config.Model}} · {{if eq $d.Config.Source "personal"}}your own key{{else}}company key{{end}} · suggestions only: review before using anything. They aren't saved, so apply what you want before leaving this page.</div></div></div>
+<div class="grid main-side">
+  <div class="stack">
+    {{if $s.Summary}}<section class="card ai-card"><h2>What the case shows</h2><p>{{$s.Summary}}</p>
+      {{if $s.Caveats}}<div class="notice mt10"><b>Uncertain or missing</b>{{range $s.Caveats}}<div>• {{.}}</div>{{end}}</div>{{end}}</section>{{end}}
+
+    <section class="card">
+      <h2>Policies that may apply</h2>
+      <ul class="list">
+        {{range $d.Policies}}
+        <li><div class="item-head"><a href="/library?open={{.Item.ID}}"><b>{{.Item.Title}}</b></a><span class="tag">{{.Item.Category}}</span>
+          <form class="right" method="post" action="{{$base}}/library">{{template "csrf" $u}}<input type="hidden" name="library" value="{{.Item.ID}}"><input type="hidden" name="relevance" value="{{.Why}}"><input type="hidden" name="return" value="{{$base}}?tab=decisions#policies"><button class="btn sm">Link to case</button></form></div>
+          <div class="small">{{.Why}}</div></li>
+        {{else}}<li class="empty">No library entries were suggested{{if not $d.Linked}} (the library may be empty){{end}}.</li>{{end}}
+      </ul>
+    </section>
+
+    {{if $s.Decision.Rationale}}
+    <section class="card">
+      <h2>Suggested decision</h2>
+      <form method="post" action="{{$base}}/decisions">{{template "csrf" $u}}
+        <div class="field"><select name="category" aria-label="Category">{{range $d.Categories}}<option{{if eq . $s.Decision.Category}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+        <div class="field"><textarea name="rationale">{{$s.Decision.Rationale}}</textarea></div>
+        {{if $d.Linked}}<div class="field">{{range $d.Linked}}<label class="check small"><input type="checkbox" name="cite" value="{{.ID}}"> Cite {{.Title}}</label>{{end}}</div>{{end}}
+        <button class="btn primary">Record this decision</button> <span class="tiny">Edit it first: it is recorded as yours.</span>
+      </form>
+    </section>
+    {{end}}
+
+    {{if $s.NextSteps}}
+    <section class="card">
+      <h2>Next steps</h2>
+      <ol class="small">{{range $s.NextSteps}}<li>{{.}}</li>{{end}}</ol>
+      <form method="post" action="{{$base}}/notes" class="mt10">{{template "csrf" $u}}
+        <textarea name="body" aria-label="Note">Next steps (from the assistant, reviewed by me):
+{{range $s.NextSteps}}- {{.}}
+{{end}}</textarea>
+        <button class="btn sm mt8">Save as a note</button></form>
+    </section>
+    {{end}}
+  </div>
+  <aside class="stack">
+    <section class="card">
+      <h2>Templates</h2>
+      <ul class="list small">
+        {{with $d.Letter}}<li><b>Letter:</b> {{.Name}}<div class="muted">{{$s.LetterTemplate.Why}}</div>
+          <form method="post" action="{{$base}}/letters" class="inline mt6">{{template "csrf" $u}}<input type="hidden" name="template" value="{{.ID}}"><input type="text" name="recipient" value="{{$s.LetterTemplate.Recipient}}" placeholder="Recipient" aria-label="Recipient"><button class="btn sm">Draft it</button></form></li>{{end}}
+        {{with $d.Checklist}}<li><b>Checklist:</b> {{.Name}}<div class="muted">{{$s.ChecklistTemplate.Why}}</div>
+          <form method="post" action="{{$base}}/checklists" class="mt6">{{template "csrf" $u}}<input type="hidden" name="template" value="{{.ID}}"><button class="btn sm">Add to case</button></form></li>{{end}}
+        {{with $d.Note}}<li><b>Note template:</b> {{.Name}}<div class="muted">{{$s.NoteTemplate.Why}}</div><a class="btn sm mt6" href="{{$base}}?tpl={{.ID}}#latest">Start a note with it</a></li>{{end}}
+        {{if not (or $d.Letter $d.Checklist $d.Note)}}<li class="empty">No templates were suggested.</li>{{end}}
+      </ul>
+    </section>
+    <section class="card"><a class="btn" href="{{$base}}/assistant">Ask again</a></section>
+  </aside>
+</div>
+{{end}}

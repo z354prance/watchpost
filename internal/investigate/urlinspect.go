@@ -12,18 +12,18 @@ import (
 // URLInspection is a local reading of URL text. Nothing is fetched and it is
 // not a safety verdict.
 type URLInspection struct {
-	Original string      `json:"original"`
-	Display  string      `json:"display"`
-	Defanged string      `json:"defanged"`
-	Scheme   string      `json:"scheme"`
-	Host     string      `json:"host"`
-	Unicode  string      `json:"unicode_host,omitempty"`
-	Port     string      `json:"port,omitempty"`
-	UserInfo string      `json:"userinfo,omitempty"`
-	Path     string      `json:"path,omitempty"`
-	Params   []URLParam  `json:"params,omitempty"`
-	Fragment string      `json:"fragment,omitempty"`
-	Warnings []string    `json:"warnings,omitempty"`
+	Original string     `json:"original"`
+	Display  string     `json:"display"`
+	Defanged string     `json:"defanged"`
+	Scheme   string     `json:"scheme"`
+	Host     string     `json:"host"`
+	Unicode  string     `json:"unicode_host,omitempty"`
+	Port     string     `json:"port,omitempty"`
+	UserInfo string     `json:"userinfo,omitempty"`
+	Path     string     `json:"path,omitempty"`
+	Params   []URLParam `json:"params,omitempty"`
+	Fragment string     `json:"fragment,omitempty"`
+	Warnings []string   `json:"warnings,omitempty"`
 }
 
 type URLParam struct {

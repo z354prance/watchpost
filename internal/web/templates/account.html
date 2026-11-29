@@ -1,0 +1,47 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}{{$i := $d.Info}}
+<div class="head"><div class="grow"><h1>Your account</h1><div class="sub">{{$u.Email}} · {{if $u.IsAdmin}}Administrator{{else}}Investigator{{end}}{{if $d.Groups}} · {{range $n, $g := $d.Groups}}{{if $n}}, {{end}}{{$g}}{{end}}{{end}}</div></div></div>
+<div class="grid g2">
+  <div class="stack">
+    <form method="post" action="/account" class="card">{{template "csrf" $u}}<input type="hidden" name="section" value="profile">
+      <h2>Display name</h2>
+      <div class="field"><input type="text" name="name" value="{{$i.Name}}" aria-label="Display name" placeholder="Name from company sign-in"><div class="hint">{{if $i.NameLocked}}Your chosen name is kept even when company sign-in reports a different one. Clear it to use the sign-in name again.{{else}}Currently taken from company sign-in.{{end}}</div></div>
+      <button class="btn">Save</button>
+    </form>
+    <form method="post" action="/account" class="card">{{template "csrf" $u}}<input type="hidden" name="section" value="away">
+      <h2>Availability</h2>
+      {{if $i.AwayUntil}}<p class="notice info mb14">You're marked as away until {{$i.AwayUntil}}{{if $i.AwayNote}}: {{$i.AwayNote}}{{end}}.</p>{{end}}
+      <div class="fields cols2"><div><label for="au">Away until</label><input id="au" type="date" name="away_until" value="{{$i.AwayUntil}}" min="{{todayStr}}"></div>
+        <div><label for="an">Note</label><input id="an" type="text" name="away_note" value="{{$i.AwayNote}}" placeholder="e.g. On leave, ask Dana"></div></div>
+      <div class="row-actions"><button class="btn">Save</button>{{if $i.AwayUntil}}<button class="btn ghost" name="clear" value="1">I'm back</button>{{end}}</div>
+      <p class="tiny mt8">Teammates see this next to your name when assigning work.</p>
+    </form>
+    <form method="post" action="/account" class="card">{{template "csrf" $u}}<input type="hidden" name="section" value="theme">
+      <h2>Appearance</h2>
+      <div class="row-actions">
+        <label class="check"><input type="radio" name="theme" value="system"{{if eq $i.Theme "system"}} checked{{end}}> Match my device</label>
+        <label class="check"><input type="radio" name="theme" value="light"{{if eq $i.Theme "light"}} checked{{end}}> Light</label>
+        <label class="check"><input type="radio" name="theme" value="dark"{{if eq $i.Theme "dark"}} checked{{end}}> Dark</label></div>
+      <button class="btn mt10">Save</button>
+    </form>
+  </div>
+  <div class="stack">
+    <form method="post" action="/account" class="card" autocomplete="off">{{template "csrf" $u}}<input type="hidden" name="section" value="ai">
+      <h2>Your AI key</h2>
+      <p class="small muted">Use your own AI provider for the assistant. Your key is encrypted, never shown again, and used only for your requests.{{if $d.CompanyKey}}{{if $d.Company.Enabled}} Without one, you {{if or $d.Company.Everyone $i.AIAllowed $u.IsAdmin}}can use the company key{{else}}need an administrator to give you access to the company key{{end}}.{{end}}{{end}}</p>
+      {{if not $d.CanEncrypt}}<p class="notice mt10">Personal keys are turned off until an administrator sets an <code>AI_ENCRYPTION_KEY</code> secret (at least 32 characters) in Vibe.</p>{{else}}
+      <div class="field mt10"><label for="ap">Provider</label><select id="ap" name="provider">{{range $d.AIProviders}}<option value="{{.ID}}"{{if eq .ID $i.AIProvider}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+      <div class="field"><label for="am">Model</label><input id="am" type="text" name="model" value="{{$i.AIModel}}" placeholder="e.g. anthropic/claude-sonnet-4.5 on OpenRouter"></div>
+      <div class="field"><label for="ab">Base URL</label><input id="ab" type="text" name="base_url" value="{{$i.AIBaseURL}}" placeholder="OpenRouter: https://openrouter.ai/api/v1"></div>
+      <div class="field"><label for="ak">API key</label><input id="ak" type="password" name="key" autocomplete="new-password" placeholder="{{if $i.HasAIKey}}Saved. Leave blank to keep it{{else}}Paste your key{{end}}"></div>
+      <div class="row-actions"><button class="btn primary">Save</button><button class="btn" name="test" value="1">Save and test</button>{{if $i.HasAIKey}}<button class="btn danger" name="remove" value="1">Remove key</button>{{end}}</div>
+      {{end}}
+    </form>
+    <section class="card">
+      <h2>Sessions</h2>
+      <ul class="list small">{{range $d.Sessions}}<li class="item-head"><span>{{.UserAgent}}{{if .Current}} <span class="chip ok plain">This browser</span>{{end}}</span><span class="tiny right">active {{ago .LastSeen}} · signed in {{date .Created}}</span></li>{{end}}</ul>
+      {{if gt (len $d.Sessions) 1}}<form method="post" action="/account" class="mt10">{{template "csrf" $u}}<input type="hidden" name="section" value="sessions"><button class="btn sm">Sign out everywhere else</button></form>{{end}}
+    </section>
+  </div>
+</div>
+{{end}}

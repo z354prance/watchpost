@@ -21,25 +21,25 @@ import (
 // so routing and authentication lines are what the message claims, not
 // verified facts. Nothing is rendered, fetched or executed.
 type EmailAnalysis struct {
-	Subject     string           `json:"subject"`
-	From        string           `json:"from"`
-	To          string           `json:"to"`
-	Cc          string           `json:"cc,omitempty"`
-	InReplyTo   string           `json:"in_reply_to,omitempty"`
-	References  []string         `json:"references,omitempty"`
-	SentAt      *time.Time       `json:"sent_at,omitempty"`
-	BodyText    string           `json:"-"`
-	ReplyTo     string           `json:"reply_to,omitempty"`
-	ReturnPath  string           `json:"return_path,omitempty"`
-	Date        string           `json:"date"`
-	MessageID   string           `json:"message_id"`
-	Hops        []EmailHop       `json:"hops"`
-	Auth        []string         `json:"authentication"`
-	IPs         []string         `json:"public_ips"`
-	Domains     []string         `json:"domains"`
-	Links       []EmailLink      `json:"links"`
+	Subject     string            `json:"subject"`
+	From        string            `json:"from"`
+	To          string            `json:"to"`
+	Cc          string            `json:"cc,omitempty"`
+	InReplyTo   string            `json:"in_reply_to,omitempty"`
+	References  []string          `json:"references,omitempty"`
+	SentAt      *time.Time        `json:"sent_at,omitempty"`
+	BodyText    string            `json:"-"`
+	ReplyTo     string            `json:"reply_to,omitempty"`
+	ReturnPath  string            `json:"return_path,omitempty"`
+	Date        string            `json:"date"`
+	MessageID   string            `json:"message_id"`
+	Hops        []EmailHop        `json:"hops"`
+	Auth        []string          `json:"authentication"`
+	IPs         []string          `json:"public_ips"`
+	Domains     []string          `json:"domains"`
+	Links       []EmailLink       `json:"links"`
 	Attachments []EmailAttachment `json:"attachments"`
-	Warnings    []string         `json:"warnings"`
+	Warnings    []string          `json:"warnings"`
 }
 
 type EmailHop struct {
@@ -63,11 +63,11 @@ type EmailAttachment struct {
 }
 
 const (
-	maxParts     = 100
-	maxDepth     = 8
-	maxDecoded   = 20 << 20
-	maxBodyText  = 1 << 20
-	maxLinks     = 50
+	maxParts    = 100
+	maxDepth    = 8
+	maxDecoded  = 20 << 20
+	maxBodyText = 1 << 20
+	maxLinks    = 50
 )
 
 var (

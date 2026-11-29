@@ -16,10 +16,10 @@ import (
 )
 
 var (
-	kinds      = []string{"domain", "ip", "url", "email", "complaint"}
-	statuses   = []string{"new", "investigating", "waiting", "closed"}
-	priorities = []string{"low", "normal", "high", "urgent"}
-	outcomes   = []string{"Confirmed abuse", "Insufficient evidence", "Referred elsewhere", "Not abuse", "Duplicate"}
+	kinds              = []string{"domain", "ip", "url", "email", "complaint"}
+	statuses           = []string{"new", "investigating", "waiting", "closed"}
+	priorities         = []string{"low", "normal", "high", "urgent"}
+	outcomes           = []string{"Confirmed abuse", "Insufficient evidence", "Referred elsewhere", "Not abuse", "Duplicate"}
 	decisionCategories = []string{"Assessment", "Action taken", "Report sent", "No action", "Referral"}
 )
 
@@ -63,6 +63,12 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 	if p := q.Get("priority"); oneOf(p, priorities) {
 		where = append(where, "c.priority="+arg(p))
 	}
+	if g := formID(q.Get("group")); g > 0 {
+		where = append(where, "c.group_id="+arg(g))
+	}
+	if q.Get("view") == "mygroups" {
+		where = append(where, "c.status<>'closed'", "c.group_id IN (SELECT group_id FROM group_members WHERE user_id="+arg(u.ID)+")")
+	}
 	if t := strings.TrimSpace(q.Get("tag")); t != "" {
 		where = append(where, "EXISTS(SELECT 1 FROM case_tags t WHERE t.case_id=c.id AND t.tag="+arg(strings.ToLower(t))+")")
 	}
@@ -87,7 +93,8 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	a.render(w, r, u, "cases", "Cases", map[string]any{"Section": "cases", "Cases": cases, "View": view, "Q": q,
-		"Kinds": kinds, "Statuses": statuses, "Priorities": priorities})
+		"Kinds": kinds, "Statuses": statuses, "Priorities": priorities, "Views": a.caseViews(r.Context(), u), "Groups": a.groups(r.Context()),
+		"RawQuery": r.URL.RawQuery})
 }
 
 func (a *App) caseNew(w http.ResponseWriter, r *http.Request, u *User) {
@@ -96,8 +103,17 @@ func (a *App) caseNew(w http.ResponseWriter, r *http.Request, u *User) {
 	if !oneOf(kind, kinds) {
 		kind = "domain"
 	}
-	a.render(w, r, u, "case_new", "New case", map[string]any{"Section": "cases", "Kinds": kinds, "Priorities": priorities,
-		"People": people, "Kind": kind, "Target": r.URL.Query().Get("target")})
+	data := map[string]any{"Section": "cases", "Kinds": kinds, "Priorities": priorities, "Priority": "normal",
+		"People": people, "Kind": kind, "Target": r.URL.Query().Get("target"), "Presets": a.presets(r.Context(), true),
+		"Groups": a.groups(r.Context()), "Away": a.awayMap(r.Context())}
+	if id := formID(r.URL.Query().Get("preset")); id > 0 {
+		for _, p := range data["Presets"].([]Preset) {
+			if p.ID == id {
+				data["Preset"], data["Kind"], data["Priority"] = p, p.Kind, p.Priority
+			}
+		}
+	}
+	a.render(w, r, u, "case_new", "New case", data)
 }
 
 func (a *App) caseCreate(w http.ResponseWriter, r *http.Request, u *User) {
@@ -127,6 +143,18 @@ func (a *App) caseCreate(w http.ResponseWriter, r *http.Request, u *User) {
 	if kind == "domain" {
 		target = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(target), "."))
 	}
+	var preset *Preset
+	if pid := formID(r.FormValue("preset")); pid > 0 {
+		for _, p := range a.presets(r.Context(), true) {
+			if p.ID == pid {
+				pp := p
+				preset = &pp
+			}
+		}
+	}
+	if title == "" && preset != nil && preset.TitlePrefix != "" {
+		title = clip(preset.TitlePrefix+fallback(target, preset.Name), 200)
+	}
 	if title == "" {
 		if target != "" {
 			title = map[string]string{"domain": "Domain", "ip": "IP", "url": "URL", "email": "Email"}[kind] + " report: " + target
@@ -145,9 +173,13 @@ func (a *App) caseCreate(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	var id int64
 	var ref string
-	err := a.db().QueryRowContext(r.Context(), `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, due_on, status)
-		VALUES ('WP-' || nextval('case_number_seq'), $1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $7::bigint IS NULL THEN 'new' ELSE 'investigating' END)
-		RETURNING id, ref`, kind, title, target, clip(r.FormValue("summary"), 20000), clip(r.FormValue("reporter"), 500), priority, assignee, u.ID, dueArg).Scan(&id, &ref)
+	var group any
+	if gid := formID(r.FormValue("group")); gid > 0 {
+		group = gid
+	}
+	err := a.db().QueryRowContext(r.Context(), `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, due_on, status, group_id)
+		VALUES ('WP-' || nextval('case_number_seq'), $1,$2,$3,$4,$5,$6,$7,$8,$9, CASE WHEN $7::bigint IS NULL THEN 'new' ELSE 'investigating' END, $10)
+		RETURNING id, ref`, kind, title, target, clip(r.FormValue("summary"), 20000), clip(r.FormValue("reporter"), 500), priority, assignee, u.ID, dueArg, group).Scan(&id, &ref)
 	if err != nil {
 		a.fail(w, err)
 		return
@@ -158,7 +190,19 @@ func (a *App) caseCreate(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 	}
 	a.db().ExecContext(r.Context(), `INSERT INTO watches (case_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, u.ID)
-	a.event(r.Context(), id, u.ID, "created", kind+" case "+target)
+	a.event(r.Context(), id, u.ID, "created", kind+" case "+target+map[bool]string{true: " (preset: " + func() string {
+		if preset != nil {
+			return preset.Name
+		}
+		return ""
+	}() + ")", false: ""}[preset != nil])
+	if preset != nil && preset.ChecklistID > 0 {
+		for _, t := range a.checklistTemplates(r.Context(), true) {
+			if t.ID == preset.ChecklistID {
+				a.addChecklist(r.Context(), id, u.ID, t.Name, t.Steps)
+			}
+		}
+	}
 	if assignee != nil {
 		a.event(r.Context(), id, u.ID, "assigned", a.personName(r.Context(), assignee.(int64)))
 	}
@@ -261,6 +305,49 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 	}
 	data["Pinned"] = pinned
+	var pinnedLookups []Lookup
+	for _, l := range data["Lookups"].([]Lookup) {
+		if l.Pinned {
+			pinnedLookups = append(pinnedLookups, l)
+		}
+	}
+	data["PinnedLookups"] = pinnedLookups
+	data["Checklists"] = a.caseChecklists(ctx, c.ID)
+	data["ChecklistTemplates"] = a.checklistTemplates(ctx, true)
+	data["NoteTemplates"] = a.noteTemplates(ctx, true)
+	if tid := formID(r.URL.Query().Get("tpl")); tid > 0 {
+		for _, t := range data["NoteTemplates"].([]NoteTemplate) {
+			if t.ID == tid {
+				data["NoteBody"] = t.Body
+			}
+		}
+	}
+	if tab == "overview" {
+		data["Related"] = a.relatedCases(ctx, c, u)
+		data["Summary"] = a.workingSummary(ctx, c)
+	}
+	data["Groups"] = a.groups(ctx)
+	data["Away"] = a.awayMap(ctx)
+	var gid int64
+	a.db().QueryRowContext(ctx, `SELECT COALESCE(group_id,0) FROM cases WHERE id=$1`, c.ID).Scan(&gid)
+	data["GroupID"] = gid
+	data["GroupName"] = a.groupName(ctx, gid)
+	data["Subdomains"] = a.subdomains(ctx, c.ID)
+	if t, ok := data["LookupTarget"]; ok {
+		data["Tools"] = externalTools(t.(investigate.Target))
+	}
+	compare := map[string]int{}
+	for _, l := range data["Lookups"].([]Lookup) {
+		if l.Status == "done" {
+			compare[l.Kind+"|"+l.Target]++
+		}
+	}
+	data["Comparable"] = compare
+	data["Linked"] = a.caseLibrary(ctx, c.ID)
+	data["Library"] = a.library(ctx, true, "")
+	data["Citations"] = a.citations(ctx, c.ID)
+	data["Reviews"] = a.reviews(ctx, `WHERE r.case_id=$1 ORDER BY r.created_at DESC`, c.ID)
+	data["AI"] = a.aiAvailable(ctx, u)
 	// Opening a case marks its mentions of you as read.
 	a.db().ExecContext(ctx, `UPDATE mentions SET read_at=now() WHERE case_id=$1 AND user_id=$2 AND read_at IS NULL`, c.ID, u.ID)
 	a.render(w, r, u, "case", c.Ref+" · "+c.Title, data)
@@ -322,8 +409,7 @@ func (a *App) caseUpdate(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	if fmt.Sprint(c.Version) != r.FormValue("version") {
-		flashErr(w, "Someone else changed this case while you were editing. Review the latest details and save again.")
-		http.Redirect(w, r, caseURL(c, ""), http.StatusSeeOther)
+		a.renderConflict(w, r, u, c)
 		return
 	}
 	title := clip(r.FormValue("title"), 200)
@@ -357,6 +443,10 @@ func (a *App) caseUpdate(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
+		if fresh, err := a.loadCase(r.Context(), c.Ref, u); err == nil {
+			a.renderConflict(w, r, u, fresh)
+			return
+		}
 		flashErr(w, "Someone else changed this case while you were editing. Review the latest details and save again.")
 		http.Redirect(w, r, caseURL(c, ""), http.StatusSeeOther)
 		return
@@ -601,9 +691,29 @@ func (a *App) decisionCreate(w http.ResponseWriter, r *http.Request, u *User) {
 	if !oneOf(cat, decisionCategories) || rationale == "" {
 		flashErr(w, "Choose a category and explain the decision.")
 	} else {
-		a.db().ExecContext(r.Context(), `INSERT INTO decisions (case_id, author_id, category, rationale) VALUES ($1,$2,$3,$4)`, c.ID, u.ID, cat, rationale)
-		a.event(r.Context(), c.ID, u.ID, "decision", cat+": "+clip(rationale, 120))
+		var did int64
+		a.db().QueryRowContext(r.Context(), `INSERT INTO decisions (case_id, author_id, category, rationale) VALUES ($1,$2,$3,$4) RETURNING id`, c.ID, u.ID, cat, rationale).Scan(&did)
+		var cited []string
+		for _, lid := range r.Form["cite"] {
+			var title string
+			var ver int
+			if a.db().QueryRowContext(r.Context(), `SELECT l.title, l.version FROM library l JOIN case_library cl ON cl.library_id=l.id AND cl.case_id=$2 WHERE l.id=$1`,
+				formID(lid), c.ID).Scan(&title, &ver) == nil {
+				a.db().ExecContext(r.Context(), `INSERT INTO decision_citations (decision_id, library_id, version) VALUES ($1,$2,$3) ON CONFLICT DO NOTHING`, did, formID(lid), ver)
+				cited = append(cited, fmt.Sprintf("%s v%d", title, ver))
+			}
+		}
+		detail := cat + ": " + clip(rationale, 120)
+		if len(cited) > 0 {
+			detail += " (cites " + strings.Join(cited, ", ") + ")"
+		}
+		a.event(r.Context(), c.ID, u.ID, "decision", detail)
 		flash(w, "Decision recorded.")
+		if rv := formID(r.FormValue("reviewer")); rv > 0 && did > 0 {
+			r.SetPathValue("id", fmt.Sprint(did))
+			a.reviewRequest(w, r, u)
+			return
+		}
 	}
 	http.Redirect(w, r, caseURL(c, "decisions"), http.StatusSeeOther)
 }
@@ -650,3 +760,48 @@ func jsonMap(raw []byte) map[string]any {
 }
 
 var _ = sql.ErrNoRows
+
+// ConflictField is one case field where your edit and the saved value differ.
+type ConflictField struct {
+	Name, Label, Yours, Saved, YoursShow, SavedShow string
+	Long                                            bool
+}
+
+// renderConflict shows each field where your unsaved edit differs from what
+// someone else saved, so you choose field by field instead of overwriting.
+func (a *App) renderConflict(w http.ResponseWriter, r *http.Request, u *User, c *Case) {
+	person := func(id string) string {
+		if n := formID(id); n > 0 {
+			return a.personName(r.Context(), n)
+		}
+		return "Unassigned"
+	}
+	fields := []ConflictField{
+		{Name: "title", Label: "Title", Yours: r.FormValue("title"), Saved: c.Title},
+		{Name: "status", Label: "Status", Yours: r.FormValue("status"), Saved: c.Status},
+		{Name: "priority", Label: "Priority", Yours: r.FormValue("priority"), Saved: c.Priority},
+		{Name: "assignee", Label: "Owner", Yours: r.FormValue("assignee"), Saved: fmt.Sprint(map[bool]any{true: c.AssigneeID, false: ""}[c.AssigneeID > 0])},
+		{Name: "due_on", Label: "Due date", Yours: r.FormValue("due_on"), Saved: c.DueOn},
+		{Name: "target", Label: "Target", Yours: r.FormValue("target"), Saved: c.Target},
+		{Name: "reporter", Label: "Reported by", Yours: r.FormValue("reporter"), Saved: c.Reporter},
+		{Name: "summary", Label: "Summary", Yours: r.FormValue("summary"), Saved: c.Summary, Long: true},
+	}
+	var diff, same []ConflictField
+	for _, f := range fields {
+		f.YoursShow, f.SavedShow = f.Yours, f.Saved
+		if f.Name == "assignee" {
+			f.YoursShow, f.SavedShow = person(f.Yours), person(f.Saved)
+		}
+		if strings.TrimSpace(f.Yours) == strings.TrimSpace(f.Saved) {
+			same = append(same, f)
+		} else {
+			diff = append(diff, f)
+		}
+	}
+	var changedBy string
+	var at time.Time
+	a.db().QueryRowContext(r.Context(), `SELECT `+who("u")+`, e.created_at FROM events e LEFT JOIN users u ON u.id=e.actor_id
+		WHERE e.case_id=$1 AND e.action IN ('updated','assigned','closed','reopened','transferred') ORDER BY e.id DESC LIMIT 1`, c.ID).Scan(&changedBy, &at)
+	a.renderCode(w, r, u, http.StatusConflict, "conflict", "Review changes · "+c.Ref, map[string]any{"Section": "cases", "Case": c, "Diff": diff, "Same": same,
+		"ChangedBy": changedBy, "At": at, "Tab": r.FormValue("tab")})
+}

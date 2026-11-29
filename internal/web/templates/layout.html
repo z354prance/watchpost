@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en"{{with .User}} data-theme="{{.Theme}}"{{end}}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -16,10 +16,11 @@
   <div class="wrap">
     <a class="brand" href="/" aria-label="Home"><img src="/static/logo.svg?v={{.Version}}" alt=""></a>
     <nav class="nav">
-      <a href="/" class="{{if eq .Section "home"}}on{{end}}">My work{{with .Counts}}{{if or .Mentions .Escalations}}<span class="dot">{{add .Mentions .Escalations}}</span>{{end}}{{end}}</a>
+      <a href="/" class="{{if eq .Section "home"}}on{{end}}">My work{{with .Counts}}{{if or .Mentions .Escalations .Reviews}}<span class="dot">{{add (add .Mentions .Escalations) .Reviews}}</span>{{end}}{{end}}</a>
       <a href="/cases" class="{{if eq .Section "cases"}}on{{end}}">Cases</a>
       <a href="/calendar" class="{{if eq .Section "calendar"}}on{{end}}">Calendar{{if .Counts.Overdue}}<span class="dot bad">{{.Counts.Overdue}}</span>{{end}}</a>
       <a href="/tools/url" class="{{if eq .Section "tools"}}on{{end}}">URL inspector</a>
+      <a href="/library" class="{{if eq .Section "library"}}on{{end}}">Library</a>
       {{if .User.IsAdmin}}<a href="/admin" class="{{if eq .Section "admin"}}on{{end}}">Admin</a>{{end}}
     </nav>
     <div class="top-right">
@@ -29,7 +30,7 @@
         <input type="hidden" name="view" value="all">
       </form>
       <a class="btn primary sm" href="/cases/new">New case</a>
-      <span class="who" title="{{.User.Email}}">{{.User.Display}}</span>
+      <a class="who" href="/account" title="Your account · {{.User.Email}}">{{.User.Display}}{{if .User.Away}} · away{{end}}</a>
       <form method="post" action="/auth/logout"><button class="btn sm" type="submit">Sign out</button></form>
     </div>
   </div>

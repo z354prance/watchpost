@@ -1,0 +1,35 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}
+{{template "adminnav" $d.Admin}}
+<div class="grid main-side">
+  <section class="card">
+    <h2>Intake presets <a class="right btn sm" href="/admin/presets?edit=new">New preset</a></h2>
+    <p class="small muted">Presets appear at the top of the New case form and fill in the type, priority, title, tags and summary. They can also add a checklist.</p>
+    <ul class="list mt10">
+      {{range $d.Presets}}
+      <li><div class="item-head"><b>{{.Name}}</b>{{if not .Active}}<span class="chip closed">Hidden</span>{{end}}<span class="kind">{{.Kind}}</span><span class="chip {{.Priority}}">{{title .Priority}}</span><a class="right small" href="/admin/presets?edit={{.ID}}">Edit</a></div>
+        <div class="small muted">{{if .TitlePrefix}}Title “{{.TitlePrefix}}…”{{end}}{{if .Tags}} · tags {{.Tags}}{{end}}{{if .ChecklistID}} · adds a checklist{{end}}</div></li>
+      {{else}}<li class="empty">No presets yet.</li>{{end}}
+    </ul>
+  </section>
+  <aside class="stack">
+    {{with $d.Edit}}{{$p := .}}
+    <form method="post" action="/admin/presets" class="card" data-guard>{{template "csrf" $u}}
+      <h2>{{if .ID}}Edit preset{{else}}New preset{{end}}</h2>
+      <input type="hidden" name="id" value="{{.ID}}">
+      <div class="field"><label for="name">Name</label><input id="name" type="text" name="name" value="{{.Name}}" required></div>
+      <div class="fields cols2">
+        <div><label for="kind">Case type</label><select id="kind" name="kind">{{range $d.Kinds}}<option value="{{.}}"{{if eq . $p.Kind}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
+        <div><label for="priority">Priority</label><select id="priority" name="priority">{{range $d.Priorities}}<option value="{{.}}"{{if eq . $p.Priority}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
+      </div>
+      <div class="field"><label for="tp">Title starts with</label><input id="tp" type="text" name="title_prefix" value="{{.TitlePrefix}}" placeholder="Phishing: "></div>
+      <div class="field"><label for="tags">Tags</label><input id="tags" type="text" name="tags" value="{{.Tags}}"></div>
+      <div class="field"><label for="summary">Summary prompts</label><textarea id="summary" name="summary">{{.Summary}}</textarea></div>
+      <div class="field"><label for="cl">Add checklist</label><select id="cl" name="checklist"><option value="0">None</option>{{range $d.Checklists}}<option value="{{.ID}}"{{if eq .ID $p.ChecklistID}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+      <label class="check"><input type="checkbox" name="active"{{if .Active}} checked{{end}}> Show on the New case form</label>
+      <button class="btn primary mt12">Save</button>
+    </form>
+    {{end}}
+  </aside>
+</div>
+{{end}}

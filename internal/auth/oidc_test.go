@@ -17,9 +17,9 @@ import (
 )
 
 type fakeIdP struct {
-	srv    *httptest.Server
-	key    *rsa.PrivateKey
-	claims map[string]any
+	srv         *httptest.Server
+	key         *rsa.PrivateKey
+	claims      map[string]any
 	gotVerifier string
 }
 

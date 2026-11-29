@@ -45,11 +45,20 @@
 {{end}}
 
 {{define "adminnav"}}
-<div class="head"><div class="grow"><h1>Admin</h1><div class="sub">People, correspondence settings and the activity record.</div></div></div>
+<div class="head"><div class="grow"><h1>Admin</h1><div class="sub">People, shared settings, team reports and the activity record.</div></div></div>
 <nav class="tabs">
   <a href="/admin" class="{{if eq . "users"}}on{{end}}">People</a>
   <a href="/admin/templates" class="{{if eq . "templates"}}on{{end}}">Letter templates</a>
   <a href="/admin/letterhead" class="{{if eq . "letterhead"}}on{{end}}">Letterhead</a>
+  <a href="/admin/checklists" class="{{if eq . "checklists"}}on{{end}}">Checklists</a>
+  <a href="/admin/presets" class="{{if eq . "presets"}}on{{end}}">Intake presets</a>
+  <a href="/admin/notes" class="{{if eq . "notes"}}on{{end}}">Note templates</a>
+  <a href="/admin/groups" class="{{if eq . "groups"}}on{{end}}">Groups</a>
+  <a href="/admin/productivity" class="{{if eq . "productivity"}}on{{end}}">Productivity</a>
+  <a href="/admin/ai" class="{{if eq . "ai"}}on{{end}}">AI assistant</a>
+  <a href="/admin/config" class="{{if eq . "config"}}on{{end}}">Configuration history</a>
   <a href="/admin/activity" class="{{if eq . "activity"}}on{{end}}">Activity</a>
 </nav>
 {{end}}
+
+{{define "personopts"}}{{$sel := .Sel}}{{$away := .Away}}{{range .People}}<option value="{{.ID}}"{{if eq .ID $sel}} selected{{end}}>{{.Display}}{{with (index $away .ID).Until}} (away until {{.}}){{end}}</option>{{end}}{{end}}

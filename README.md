@@ -13,10 +13,15 @@ Watchpost is the team's abuse-investigation workspace. It is a ground-up rebuild
 | **Evidence** | Uploads up to 50 MiB, stored byte-for-byte in Postgres with SHA-256. Duplicate files trigger a warning. A one-click integrity re-check is available. |
 | **Investigation** | Passive DNS, RDAP (via rdap.org), IP network context (Team Cymru) and IP email reputation (SpamCop, with resolver controls). Includes a URL inspector that never visits the link, and `.eml` / pasted-header analysis covering routing, authentication claims, links with mismatched text, and attachment hashes. |
 | **Scheduled collection** | Run DNS, RDAP, network-context or reputation lookups once at a set time, or every day or week, in the team time zone (daylight-saving aware). Results land on the case tagged *scheduled*. Runs are skipped while a case is closed, and late runs after downtime happen once, marked as late. Safe with several replicas: each due run is claimed once in Postgres. |
-| **Team workflow** | My work home, follow-ups, a month calendar, escalations, watched cases and a mention inbox. |
+| **Team workflow** | My work home, follow-ups, a month calendar, escalations, watched cases and a mention inbox. Working groups with a shared queue, case transfer with a hand-off note, away status shown when assigning, saved case-list views, and shared working summaries across related cases. |
+| **Guided work** | Checklists (steps can require a written response), intake presets on the New case form, note templates, and draft autosave for notes, decisions and summaries (kept 7 days, offered back if you return). Conflicting edits get a field-by-field merge screen. |
+| **Investigation extras** | Pin lookups as key findings, compare two runs of the same lookup, known-subdomain tracking, links to outside tools, and "possible related cases" leads (same target, identical files or attachments, shared uncommon link hosts, DNS cross-references) that can be dismissed. |
+| **Policy library** | Versioned policies, guidelines and provider terms. Link them to cases, cite them in decisions (the citation keeps the version), and ask a teammate for peer review of a decision. |
+| **AI assistant** | Optional. Reads a case and suggests which library policies apply, a decision, next steps, and which letter, checklist and note templates fit. It can also suggest better wording for a draft letter. You see exactly what will be sent and can untick sections; nothing is applied unless you click it. Works with OpenAI-compatible APIs (OpenAI, OpenRouter and similar), Azure OpenAI, Anthropic and Google Gemini. |
 | **Correspondence** | Email conversations kept with the case. Add `.eml` files you sent or received; each opens in a mail-style reading view, and replies join their conversation automatically (by `In-Reply-To`/`References`, then by subject). Every conversation has **Draft reply** (quotes the last message) and **Add a message** at the bottom. Letters are drafted from templates and letterhead and printed to PDF. Watchpost never sends email: send from your own mail, then **Record as sent**. A Sent Items copy added later attaches to the same entry. Includes reply reminders and a log for phone, web form and other non-email contact. |
 | **Exports** | Full case PDF report (including every conversation), complete ZIP (report, `case.json`, evidence and correspondence originals, sent letter PDFs, `SHA256SUMS`), and a selected-content PDF. All exports are kept with their hashes. |
-| **Admin** | Manage people (add, role, deactivate), templates, letterhead, and a searchable activity record. |
+| **Admin** | Manage people, letter templates, letterhead, checklists, presets, note templates, groups and AI settings. Productivity report, a history of every settings change, and a searchable activity record that can archive entries over 90 days old into a downloadable file. |
+| **Personal** | Account page with display name, light/dark/system theme, away status, signed-in sessions (sign out elsewhere) and an optional personal AI key. A phone action bar on case pages. |
 
 Website screenshots (including scheduled ones) and the built-in backup feature from AbuseDesk were left out on purpose. Vibe source-code apps can't run a sandboxed browser, and the Postgres add-on is durable across restarts and redeploys.
 
@@ -58,6 +63,15 @@ The app already exists in Vibe as **watchpost** (`https://watchpost.vibe-apps.co
 >
 > Adding or removing *people* in Admin doesn't need this, because the access list lives in the database.
 
+### Optional: the AI assistant
+
+Both kinds of key can be used together. A person's own key is used first; otherwise the company key, if they're allowed.
+
+- **Company key**: add the provider's API key as the `AI_API_KEY` secret, redeploy, then choose the provider, model and who may use it under **Admin → AI**.
+- **Personal keys**: add an `AI_ENCRYPTION_KEY` secret of at least 32 random characters (generate it like `SESSION_SECRET`). People can then add their own key on their **Account** page. Keys are encrypted with AES-256-GCM and never shown again. Changing `AI_ENCRYPTION_KEY` makes saved personal keys unreadable, so people would need to re-enter them.
+- Vibe may need to allow outbound traffic to the provider's host (for example `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, or your OpenRouter or Azure endpoint). If it's blocked, the assistant says it couldn't reach the provider.
+- Watchpost records that a request was made (who, which case, model, success) but not the prompt or reply.
+
 For staging, use `vibe.staging.corporatetools.com`, the `*.staging.corporatetools.com` app URL, and `OIDC_ISSUER=https://id.staging.corporatetools.com/auth/realms/corptools`.
 
 ## Configuration reference
@@ -72,6 +86,8 @@ For staging, use `vibe.staging.corporatetools.com`, the `*.staging.corporatetool
 | `OWNER_EMAILS` | yes | Always-admin addresses. |
 | `APP_URL` | recommended | Public URL; also makes cookies `Secure`. |
 | `TEAM_TIMEZONE` | optional | IANA zone for dates and due dates (default `UTC`). |
+| `AI_API_KEY` | optional (secret) | Company key for the AI assistant. |
+| `AI_ENCRYPTION_KEY` | optional (secret) | At least 32 characters. Enables personal AI keys. |
 | `WATCHPOST_DEV_LOGIN` | **local only** | `true` enables a password-less sign-in form, but only when no OIDC settings are present. Never set it on Vibe. |
 
 ## Run locally

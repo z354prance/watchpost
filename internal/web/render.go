@@ -28,6 +28,7 @@ type NavCounts struct {
 	Mentions    int
 	Escalations int
 	Overdue     int
+	Reviews     int
 }
 
 func (a *App) render(w http.ResponseWriter, r *http.Request, u *User, name, title string, data map[string]any) {
@@ -78,8 +79,9 @@ func (a *App) navCounts(ctx context.Context, u *User) NavCounts {
 		(SELECT count(*) FROM mentions WHERE user_id=$1 AND read_at IS NULL),
 		(SELECT count(*) FROM escalations WHERE status='open' AND (to_user_id=$1 OR (to_user_id IS NULL AND $2))),
 		(SELECT count(*) FROM followups f JOIN cases c ON c.id=f.case_id WHERE f.done_at IS NULL AND c.status<>'closed'
-			AND f.due_on <= $3 AND COALESCE(f.assignee_id, c.assignee_id)=$1)`,
-		u.ID, u.IsAdmin(), a.today()).Scan(&n.Mentions, &n.Escalations, &n.Overdue)
+			AND f.due_on <= $3 AND COALESCE(f.assignee_id, c.assignee_id)=$1),
+		(SELECT count(*) FROM decision_reviews WHERE status='requested' AND reviewer_id=$1)`,
+		u.ID, u.IsAdmin(), a.today()).Scan(&n.Mentions, &n.Escalations, &n.Overdue, &n.Reviews)
 	return n
 }
 
@@ -197,9 +199,15 @@ func (a *App) funcs() template.FuncMap {
 			}
 			return strings.ToUpper(s[:1]) + strings.ReplaceAll(s[1:], "_", " ")
 		},
-		"eq":    func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) },
-		"add":   func(a, b int) int { return a + b },
-		"short": func(s string, n int) string { r := []rune(s); if len(r) <= n { return s }; return string(r[:n]) + "…" },
+		"eq":  func(a, b any) bool { return fmt.Sprint(a) == fmt.Sprint(b) },
+		"add": func(a, b int) int { return a + b },
+		"short": func(s string, n int) string {
+			r := []rune(s)
+			if len(r) <= n {
+				return s
+			}
+			return string(r[:n]) + "…"
+		},
 		"dict": func(kv ...any) map[string]any {
 			m := map[string]any{}
 			for i := 0; i+1 < len(kv); i += 2 {
@@ -207,8 +215,8 @@ func (a *App) funcs() template.FuncMap {
 			}
 			return m
 		},
-		"lines": func(s string) []string { return strings.Split(s, "\n") },
-		"overdue": func(d string) bool { return d != "" && d < a.today() },
+		"lines":    func(s string) []string { return strings.Split(s, "\n") },
+		"overdue":  func(d string) bool { return d != "" && d < a.today() },
 		"dueToday": func(d string) bool { return d == a.today() },
 		"todayStr": a.today,
 		"ext": func(name string) string {

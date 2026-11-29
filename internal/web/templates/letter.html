@@ -20,6 +20,17 @@
         <button class="btn" type="button" data-copy="#subject">Copy subject</button><button class="btn" type="button" data-copy="#body">Copy text</button></div>
       <p class="tiny mt8">Nothing is emailed from here. Copy the text into your mail client and send it there, then record it as sent.</p>
     </form>
+    {{if $d.AI}}{{with $d.Suggestion}}
+    <section class="card ai-card">
+      <h2>Suggested wording</h2>
+      {{if .Notes}}<p class="small muted">{{.Notes}}</p>{{end}}
+      <p class="mt10"><b>{{.Subject}}</b></p>
+      <div class="pre small preview">{{.Body}}</div>
+      <form method="post" action="{{$base}}" class="row-actions mt10">{{template "csrf" $u}}<input type="hidden" name="recipient" value="{{$l.Recipient}}"><input type="hidden" name="subject" value="{{.Subject}}"><input type="hidden" name="body" value="{{.Body}}">
+        <button class="btn primary">Use this text</button><a class="btn ghost" href="{{$base}}">Keep mine</a></form>
+      <p class="tiny mt8">Using it replaces the saved draft; check every fact before sending.</p>
+    </section>
+    {{end}}{{end}}
   {{else}}
     <div class="paper">
       <div class="lh">{{if $lh.HasLogo}}<img src="/letterhead/logo" alt="">{{end}}<div><b>{{$lh.OrgName}}</b></div><div class="small muted pre">{{$lh.Address}}</div></div>
@@ -43,6 +54,14 @@
         <button class="btn primary mt10">Record as sent</button>
       </form>
     </section>
+    {{if $d.AIReady}}
+    <form method="post" action="{{$base}}/assistant" class="card ai-card">{{template "csrf" $u}}
+      <h2>Improve with the assistant</h2>
+      <div class="field"><label for="ains">What should change? (optional)</label><textarea id="ains" name="instructions" placeholder="e.g. Firmer tone, ask for a takedown within 48 hours"></textarea></div>
+      <p class="tiny">Sends the case reference, target, summary, notes and this saved draft. Save your edits first.</p>
+      <button class="btn mt8">Suggest wording</button>
+    </form>
+    {{end}}
     <section class="card">
       <h2>Fields</h2>
       <p class="small muted">Templates fill these when a draft is created: <code>{{"{{case.ref}}"}}</code> <code>{{"{{case.target}}"}}</code> <code>{{"{{case.title}}"}}</code> <code>{{"{{recipient}}"}}</code> <code>{{"{{investigator.name}}"}}</code> <code>{{"{{org.name}}"}}</code> <code>{{"{{today}}"}}</code></p>

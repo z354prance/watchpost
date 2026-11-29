@@ -1,0 +1,17 @@
+{{define "content"}}
+{{$d := .Data}}{{$c := $d.Case}}
+<div class="crumbs"><a href="/cases/{{$c.Ref}}?tab=investigation">← {{$c.Ref}} · Investigation</a></div>
+<div class="head"><div class="grow"><h1>{{$d.KindName}} for <span class="mono">{{$d.Target}}</span></h1>
+  <div class="sub">Comparing {{time $d.Older.StartedAt}} with {{time $d.Newer.StartedAt}}</div></div></div>
+<form method="get" class="card inline-form mb14"><input type="hidden" name="kind" value="{{$d.Kind}}"><input type="hidden" name="target" value="{{$d.Target}}">
+  <div class="inline"><label class="nowrap">Earlier</label><select name="a">{{range $d.Runs}}<option value="{{.ID}}"{{if eq .ID $d.Older.ID}} selected{{end}}>{{time .StartedAt}}{{if .Scheduled}} (scheduled){{end}}</option>{{end}}</select>
+  <label class="nowrap">Later</label><select name="b">{{range $d.Runs}}<option value="{{.ID}}"{{if eq .ID $d.Newer.ID}} selected{{end}}>{{time .StartedAt}}{{if .Scheduled}} (scheduled){{end}}</option>{{end}}</select><button class="btn">Compare</button></div></form>
+{{if not $d.Changed}}<p class="notice info">No differences between these two runs.</p>{{end}}
+<section class="card flush">
+  <table><thead><tr><th>Section</th><th>Added</th><th>Removed</th><th class="hide-sm">Unchanged</th></tr></thead><tbody>
+  {{range $d.Diffs}}<tr><td class="mono">{{.Section}}</td><td class="small">{{range .Added}}<div class="ins mono break">+ {{.}}</div>{{else}}<span class="empty">—</span>{{end}}</td>
+    <td class="small">{{range .Removed}}<div class="del mono break">− {{.}}</div>{{else}}<span class="empty">—</span>{{end}}</td><td class="hide-sm">{{.Same}}</td></tr>{{end}}
+  </tbody></table>
+</section>
+<p class="tiny mt8">Differences can come from real changes, caching, or different resolvers and registry servers answering. They are observations, not conclusions.</p>
+{{end}}

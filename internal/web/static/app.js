@@ -53,6 +53,45 @@
     if (!isNaN(d)) t.title = d.toLocaleString() + " (your time) · " + t.getAttribute("datetime");
   });
 
+  // Draft autosave for long text boxes: <textarea data-draft="key">.
+  // Drafts are kept on the server for 7 days, per person, and offered back if the box is reopened.
+  document.querySelectorAll("textarea[data-draft]").forEach(function (ta) {
+    var key = ta.getAttribute("data-draft");
+    var form = ta.form;
+    var tokenEl = form && form.querySelector("input[name=csrf]");
+    if (!tokenEl) return;
+    var token = tokenEl.value, timer = null, last = ta.value;
+    function send(body, beacon) {
+      var data = new URLSearchParams({ key: key, body: body, csrf: token });
+      if (beacon && navigator.sendBeacon) { navigator.sendBeacon("/drafts", data); return; }
+      fetch("/drafts", { method: "POST", body: data, credentials: "same-origin", headers: { "X-CSRF-Token": token } }).catch(function () {});
+    }
+    fetch("/drafts?key=" + encodeURIComponent(key), { credentials: "same-origin" })
+      .then(function (r) { return r.ok ? r.json() : {}; })
+      .then(function (d) {
+        if (!d.body || d.body === ta.value || ta.value !== ta.defaultValue) return;
+        var bar = document.createElement("div");
+        bar.className = "draft-offer";
+        bar.textContent = "Unsaved draft from " + d.saved + ". ";
+        var use = document.createElement("button");
+        use.type = "button"; use.className = "btn sm"; use.textContent = "Restore draft";
+        var drop = document.createElement("button");
+        drop.type = "button"; drop.className = "linkbtn tiny"; drop.textContent = "Discard";
+        use.onclick = function () { ta.value = d.body; last = d.body; bar.remove(); ta.focus(); };
+        drop.onclick = function () { send(""); bar.remove(); };
+        bar.appendChild(use); bar.appendChild(drop);
+        ta.parentNode.insertBefore(bar, ta);
+      }).catch(function () {});
+    ta.addEventListener("input", function () {
+      clearTimeout(timer);
+      timer = setTimeout(function () { if (ta.value !== last) { last = ta.value; send(ta.value); } }, 1500);
+    });
+    form.addEventListener("submit", function (e) {
+      // Wait until the confirm handler (on document) has had its say.
+      setTimeout(function () { if (!e.defaultPrevented) { clearTimeout(timer); send("", true); } }, 0);
+    });
+  });
+
   // "/" focuses search.
   document.addEventListener("keydown", function (e) {
     if (e.key === "/" && !e.target.closest("input, textarea, select")) {

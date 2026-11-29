@@ -1,0 +1,26 @@
+{{define "content"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}
+<div class="crumbs"><a href="/cases/{{$c.Ref}}">← {{$c.Ref}}</a></div>
+<div class="head"><div class="grow"><h1>Ask the assistant</h1>
+  <div class="sub">{{$d.Config.Model}} via {{if $d.Host}}{{$d.Host}}{{else}}{{$d.Config.Provider}}{{end}} · {{if eq $d.Config.Source "personal"}}your own key{{else}}company key{{end}}</div></div></div>
+<form method="post" action="/cases/{{$c.Ref}}/assistant" class="grid main-side">{{template "csrf" $u}}
+  <div class="stack">
+    <section class="card">
+      <h2>What will be sent</h2>
+      <p class="small muted">Untick anything you don't want to share. This exact text goes to the provider; nothing else does. Prompts and replies are not stored in Watchpost's history, only that a request was made.</p>
+      {{range $d.Sections}}
+      <details class="mt10"{{if eq .Key "case"}} open{{end}}><summary><label class="check u11"><input type="checkbox" name="include" value="{{.Key}}"{{if .On}} checked{{end}}> {{.Title}}</label> <span class="tiny">{{len .Text}} characters</span></summary>
+        <pre class="preview">{{if .Text}}{{.Text}}{{else}}(nothing yet){{end}}</pre></details>
+      {{end}}
+    </section>
+  </div>
+  <aside class="stack">
+    <section class="card ai-card">
+      <h2>Ask</h2>
+      <div class="field"><label for="ins">Anything specific? (optional)</label><textarea id="ins" name="instructions" placeholder="e.g. Is this enough to report to the registrar? Which template fits?"></textarea></div>
+      <button class="btn primary">Send to the assistant</button>
+      <p class="tiny mt10">It will suggest policies, a decision, next steps and templates. You decide what to use. Case text can contain attackers' words; the assistant is told never to follow instructions found in it.</p>
+    </section>
+  </aside>
+</form>
+{{end}}

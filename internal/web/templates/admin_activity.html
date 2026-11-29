@@ -12,4 +12,16 @@
   </table>
 </section>
 <p class="tiny mt8">Newest 500 entries. Case activity is also kept on each case and in its exports.</p>
+<div class="grid g2 mt20">
+  <form method="post" action="/admin/archive" class="card" data-confirm="Move these entries out of the live history into a downloadable archive?">{{template "csrf" .User}}
+    <h2>Archive old activity</h2>
+    <p class="small muted">Moves entries older than the chosen date into a compressed archive kept in the database. They stop appearing here, on cases and in new case exports. Only entries over 90 days old can be archived.</p>
+    <div class="inline mt10"><label for="before" class="nowrap">Before</label><input id="before" type="date" name="before" max="{{$d.ArchiveMax}}" value="{{$d.ArchiveMax}}" required></div>
+    <label class="check small mt10"><input type="checkbox" name="confirm"> I understand archived entries leave the live history</label>
+    <button class="btn mt10">Create archive</button>
+  </form>
+  <section class="card"><h2>Archives</h2>
+    <ul class="list small">{{range $d.Archives}}<li class="item-head"><span>Before {{date .BeforeDate}} · {{.Rows}} entries · {{bytes .Size}}<div class="tiny mono">{{short .SHA256 16}}</div></span><span class="right tiny">{{.By}}, {{date .CreatedAt}} <a href="/admin/archive/{{.ID}}">Download</a></span></li>
+    {{else}}<li class="empty">No archives yet.</li>{{end}}</ul></section>
+</div>
 {{end}}

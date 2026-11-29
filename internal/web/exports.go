@@ -35,21 +35,24 @@ func (a *App) exports(ctx context.Context, caseID int64) []Export {
 
 // snapshot is everything recorded on a case, as exported in case.json.
 type snapshot struct {
-	Case           *Case           `json:"case"`
-	ExportedAt     time.Time       `json:"exported_at"`
-	ExportedBy     string          `json:"exported_by"`
-	Notes          []Note          `json:"notes"`
-	Decisions      []Decision      `json:"decisions"`
-	Lookups        []Lookup        `json:"lookups"`
-	Emails         []EmailRec      `json:"email_analyses"`
-	Files          []FileRec       `json:"evidence_manifest"`
-	Correspondence []Email         `json:"correspondence"`
-	Communications []Communication `json:"other_contact"`
-	Letters        []Letter        `json:"letters"`
-	Followups      []Followup      `json:"followups"`
-	Escalations    []Escalation    `json:"escalations"`
-	Links          []LinkedCase    `json:"linked_cases"`
-	Events         []Event         `json:"activity"`
+	Case           *Case                `json:"case"`
+	ExportedAt     time.Time            `json:"exported_at"`
+	ExportedBy     string               `json:"exported_by"`
+	Notes          []Note               `json:"notes"`
+	Decisions      []Decision           `json:"decisions"`
+	Lookups        []Lookup             `json:"lookups"`
+	Emails         []EmailRec           `json:"email_analyses"`
+	Files          []FileRec            `json:"evidence_manifest"`
+	Correspondence []Email              `json:"correspondence"`
+	Communications []Communication      `json:"other_contact"`
+	Letters        []Letter             `json:"letters"`
+	Followups      []Followup           `json:"followups"`
+	Escalations    []Escalation         `json:"escalations"`
+	Links          []LinkedCase         `json:"linked_cases"`
+	Policies       []LibraryItem        `json:"policies"`
+	Citations      map[int64][]Citation `json:"decision_citations"`
+	Subdomains     []Subdomain          `json:"subdomains"`
+	Events         []Event              `json:"activity"`
 }
 
 func (a *App) snapshot(ctx context.Context, c *Case, u *User) snapshot {
@@ -58,7 +61,8 @@ func (a *App) snapshot(ctx context.Context, c *Case, u *User) snapshot {
 		Files: a.filesAll(ctx, c.ID), Correspondence: a.caseEmails(ctx, c.ID), Communications: a.communications(ctx, c.ID), Letters: a.letters(ctx, c.ID),
 		Followups:   a.followups(ctx, "WHERE f.case_id=$1 ORDER BY f.due_on", c.ID),
 		Escalations: a.escalations(ctx, "WHERE e.case_id=$1 ORDER BY e.created_at", c.ID), Links: a.links(ctx, c.ID),
-		Events:      a.events(ctx, "WHERE e.case_id=$1 ORDER BY e.created_at", c.ID)}
+		Policies: a.caseLibrary(ctx, c.ID), Citations: a.citations(ctx, c.ID), Subdomains: a.subdomains(ctx, c.ID),
+		Events: a.events(ctx, "WHERE e.case_id=$1 ORDER BY e.created_at", c.ID)}
 	// Lookups keep their raw RDAP documents in the JSON export.
 	for i := range s.Lookups {
 		if len(s.Lookups[i].Raw) > 0 {
@@ -79,6 +83,7 @@ type selection struct {
 	decisions map[string]bool
 	comms     map[string]bool
 	emails    map[string]bool
+	originals map[string]bool
 	lookups   map[string]bool
 	files     map[string]bool
 }
@@ -161,7 +166,23 @@ func (a *App) reportPDF(s snapshot, sel selection) []byte {
 		for _, x := range decisions {
 			d.Small(x.Category + " · " + x.Author + " · " + ts(x.CreatedAt))
 			d.Text(x.Rationale)
+			for _, ci := range s.Citations[x.ID] {
+				d.Small(fmt.Sprintf("Cites: %s (version %d)", ci.Title, ci.Version))
+			}
 			d.Space(4)
+		}
+	}
+	if sel.all && len(s.Policies) > 0 {
+		d.Heading("Policies and guidelines")
+		for _, p := range s.Policies {
+			d.Bold(fmt.Sprintf("%s (%s, version %d)", p.Title, p.Category, p.Version))
+			if p.Relevance != "" {
+				d.Text("Relevance: " + p.Relevance)
+			}
+			if p.SourceURL != "" {
+				d.Small(p.SourceURL)
+			}
+			d.Space(3)
 		}
 	}
 	var lookups []Lookup
@@ -407,6 +428,22 @@ func (a *App) exportCreate(w http.ResponseWriter, r *http.Request, u *User) {
 			return
 		}
 		data = a.reportPDF(s, sel)
+		sel.originals = set(r.Form["original"])
+		if len(sel.originals) > 0 {
+			if r.FormValue("originals_ok") != "on" {
+				flashErr(w, "Confirm that you're sharing unredacted original files.")
+				http.Redirect(w, r, caseURL(c, "exports"), http.StatusSeeOther)
+				return
+			}
+			zipData, err := a.selectedZIP(ctx, c, data, sel.originals)
+			if err != nil {
+				flashErr(w, err.Error())
+				http.Redirect(w, r, caseURL(c, "exports"), http.StatusSeeOther)
+				return
+			}
+			data = zipData
+			kind = "zip"
+		}
 		var parts []string
 		if sel.summary {
 			parts = append(parts, "case details")
@@ -416,8 +453,15 @@ func (a *App) exportCreate(w http.ResponseWriter, r *http.Request, u *User) {
 				parts = append(parts, fmt.Sprintf("%d %s", len(m), label))
 			}
 		}
+		if len(sel.originals) > 0 {
+			parts = append(parts, fmt.Sprintf("%d original files", len(sel.originals)))
+		}
 		sort.Strings(parts)
-		name, scope = fmt.Sprintf("%s-selected-%s.pdf", c.Ref, stamp), "Selected: "+strings.Join(parts, ", ")
+		ext := "pdf"
+		if kind == "zip" {
+			ext = "zip"
+		}
+		name, scope = fmt.Sprintf("%s-selected-%s.%s", c.Ref, stamp, ext), "Selected: "+strings.Join(parts, ", ")
 	default:
 		http.Redirect(w, r, caseURL(c, "exports"), http.StatusSeeOther)
 		return
@@ -547,4 +591,63 @@ func (a *App) exportDownload(w http.ResponseWriter, r *http.Request, u *User) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	a.event(r.Context(), c.ID, u.ID, "downloaded export", name)
 	w.Write(data)
+}
+
+// selectedZIP bundles a selected-content report with chosen original files,
+// a manifest and checksums. Each original is re-hashed before it is added.
+func (a *App) selectedZIP(ctx context.Context, c *Case, report []byte, ids map[string]bool) ([]byte, error) {
+	if len(ids) > 50 {
+		return nil, fmt.Errorf("choose at most 50 original files")
+	}
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	var sums []string
+	type entry struct {
+		Path, Name, SHA256, AddedBy string
+		Size                        int64
+		AddedAt                     time.Time
+	}
+	var manifest []entry
+	add := func(name string, data []byte) error {
+		f, err := zw.CreateHeader(&zip.FileHeader{Name: name, Method: zip.Deflate, Modified: time.Now()})
+		if err != nil {
+			return err
+		}
+		f.Write(data)
+		h := sha256.Sum256(data)
+		sums = append(sums, hex.EncodeToString(h[:])+"  "+name)
+		return nil
+	}
+	add("selected-report.pdf", report)
+	var total int64
+	for idStr := range ids {
+		var name, sum, by string
+		var data []byte
+		var at time.Time
+		err := a.db().QueryRowContext(ctx, `SELECT f.name, f.sha256, f.data, `+who("u")+`, f.created_at FROM files f LEFT JOIN users u ON u.id=f.uploaded_by
+			WHERE f.id=$1 AND f.case_id=$2`, formID(idStr), c.ID).Scan(&name, &sum, &data, &by, &at)
+		if err != nil {
+			return nil, fmt.Errorf("a selected file is no longer on this case")
+		}
+		h := sha256.Sum256(data)
+		if hex.EncodeToString(h[:]) != sum {
+			return nil, fmt.Errorf("%q no longer matches its recorded SHA-256; nothing was exported", name)
+		}
+		total += int64(len(data))
+		if total > 100<<20 {
+			return nil, fmt.Errorf("selected originals are limited to 100 MiB in total")
+		}
+		path := fmt.Sprintf("originals/%s-%s", idStr, name)
+		add(path, data)
+		manifest = append(manifest, entry{path, name, sum, by, int64(len(data)), at})
+	}
+	mj, _ := json.MarshalIndent(map[string]any{"case": c.Ref, "created": time.Now().UTC(), "files": manifest}, "", "  ")
+	add("sharing-manifest.json", mj)
+	add("README.txt", []byte("Selected-content export for "+c.Ref+".\n\nselected-report.pdf  the chosen records\noriginals/           unredacted original files exactly as stored\nSHA256SUMS           check with: sha256sum -c SHA256SUMS\n\nOriginals are untrusted: email files and attachments may be malicious.\n"))
+	f, _ := zw.CreateHeader(&zip.FileHeader{Name: "SHA256SUMS", Method: zip.Deflate, Modified: time.Now()})
+	f.Write([]byte(strings.Join(sums, "\n") + "\n"))
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }

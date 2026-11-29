@@ -25,6 +25,8 @@ const (
 )
 
 type User struct {
+	Theme string
+	Away  string
 	ID    int64
 	Email string
 	Name  string
@@ -115,13 +117,21 @@ func (a *App) currentUser(r *http.Request) (*User, error) {
 	}
 	u := &User{token: c.Value}
 	var active bool
-	err = a.db().QueryRowContext(r.Context(), `SELECT u.id, u.email, u.name, u.role, u.active, s.csrf
+	var seen time.Time
+	err = a.db().QueryRowContext(r.Context(), `SELECT u.id, u.email, u.name, u.role, u.active, s.csrf, u.theme, COALESCE(u.away_until::text,''), s.last_seen_at
 		FROM sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.token_hash = $1 AND s.expires_at > now()`, hashToken(c.Value)).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &active, &u.CSRF)
+		WHERE s.token_hash = $1 AND s.expires_at > now()`, hashToken(c.Value)).Scan(&u.ID, &u.Email, &u.Name, &u.Role, &active, &u.CSRF, &u.Theme, &u.Away, &seen)
 	if err != nil {
 		return nil, errors.New("no session")
 	}
 	u.Owner = a.owners[u.Email]
+	if u.Away != "" && u.Away < a.today() {
+		u.Away = ""
+	}
+	if time.Since(seen) > 5*time.Minute {
+		a.db().ExecContext(r.Context(), `UPDATE sessions SET last_seen_at=now() WHERE token_hash=$1`, hashToken(c.Value))
+		a.db().ExecContext(r.Context(), `UPDATE users SET last_seen_at=now() WHERE id=$1`, u.ID)
+	}
 	if !active && !u.Owner {
 		return nil, errNoAccess
 	}
@@ -130,8 +140,8 @@ func (a *App) currentUser(r *http.Request) (*User, error) {
 
 func (a *App) startSession(w http.ResponseWriter, r *http.Request, userID int64) error {
 	token := auth.RandomToken(32)
-	_, err := a.db().ExecContext(r.Context(), `INSERT INTO sessions (token_hash, user_id, csrf, expires_at) VALUES ($1,$2,$3,$4)`,
-		hashToken(token), userID, auth.RandomToken(24), time.Now().Add(sessionTTL))
+	_, err := a.db().ExecContext(r.Context(), `INSERT INTO sessions (token_hash, user_id, csrf, expires_at, user_agent) VALUES ($1,$2,$3,$4,$5)`,
+		hashToken(token), userID, auth.RandomToken(24), time.Now().Add(sessionTTL), clip(r.UserAgent(), 300))
 	if err != nil {
 		return err
 	}
@@ -148,7 +158,8 @@ func (a *App) signIn(ctx context.Context, email, name string) (int64, error) {
 	var id int64
 	var active bool
 	var cur string
-	err := a.db().QueryRowContext(ctx, `SELECT id, active, name FROM users WHERE email=$1`, email).Scan(&id, &active, &cur)
+	var locked bool
+	err := a.db().QueryRowContext(ctx, `SELECT id, active, name, name_locked FROM users WHERE email=$1`, email).Scan(&id, &active, &cur, &locked)
 	switch {
 	case errors.Is(err, sql.ErrNoRows) && a.owners[email]:
 		err = a.db().QueryRowContext(ctx, `INSERT INTO users (email, name, role) VALUES ($1,$2,'admin') RETURNING id`, email, name).Scan(&id)
@@ -161,7 +172,7 @@ func (a *App) signIn(ctx context.Context, email, name string) (int64, error) {
 	if !active && !a.owners[email] {
 		return 0, errNoAccess
 	}
-	if name != "" && name != cur {
+	if name != "" && name != cur && !locked {
 		a.db().ExecContext(ctx, `UPDATE users SET name=$1 WHERE id=$2`, name, id)
 	}
 	return id, nil

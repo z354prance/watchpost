@@ -239,7 +239,7 @@ func (a *App) letterView(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	lh := a.letterhead(r.Context())
-	a.render(w, r, u, "letter", "Letter · "+c.Ref, map[string]any{"Section": "cases", "Case": c, "Letter": l, "Letterhead": lh,
+	a.render(w, r, u, "letter", "Letter · "+c.Ref, map[string]any{"Section": "cases", "Case": c, "Letter": l, "Letterhead": lh, "AIReady": l.Status == "draft" && a.aiAvailable(r.Context(), u),
 		"Channels": channels, "Prompts": strings.Contains(l.Body+l.Subject, "[")})
 }
 
@@ -445,6 +445,10 @@ func (a *App) adminLetterheadSave(w http.ResponseWriter, r *http.Request, u *Use
 			}
 		}
 	}
+	before := a.snapshotRow(ctx, `SELECT org_name, address, contact, length(logo) AS logo_bytes FROM letterhead WHERE id=1`)
+	defer func() {
+		a.configChange(ctx, u, "Letterhead", "Organization letterhead", before, a.snapshotRow(ctx, `SELECT org_name, address, contact, length(logo) AS logo_bytes FROM letterhead WHERE id=1`))
+	}()
 	a.db().ExecContext(ctx, `UPDATE letterhead SET org_name=$1, address=$2, contact=$3, updated_by=$4, updated_at=now() WHERE id=1`,
 		clip(r.FormValue("org_name"), 200), clip(r.FormValue("address"), 1000), clip(r.FormValue("contact"), 500), u.ID)
 	a.event(ctx, 0, u.ID, "letterhead updated", clip(r.FormValue("org_name"), 200))
@@ -475,6 +479,8 @@ func (a *App) adminTemplateSave(w http.ResponseWriter, r *http.Request, u *User)
 		http.Redirect(w, r, "/admin/templates", http.StatusSeeOther)
 		return
 	}
+	before := a.snapshotRow(r.Context(), `SELECT name, subject, body, active FROM letter_templates WHERE id=$1`, id)
+	a.configChange(r.Context(), u, "Letter templates", name, before, map[string]any{"name": name, "subject": subject, "body": body, "active": active})
 	if id > 0 {
 		a.db().ExecContext(r.Context(), `UPDATE letter_templates SET name=$1, subject=$2, body=$3, active=$4, updated_by=$5, updated_at=now() WHERE id=$6`, name, subject, body, active, u.ID, id)
 	} else {

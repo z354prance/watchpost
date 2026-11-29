@@ -79,12 +79,17 @@ type Style struct {
 	Color [3]float64
 }
 
-func (d *Doc) Title(s string)   { d.write(s, Style{Size: 18, Bold: true}, 0); d.Space(4) }
-func (d *Doc) Heading(s string) { d.Space(8); d.ensure(40); d.write(s, Style{Size: 12, Bold: true, Color: [3]float64{0.04, 0.29, 0.53}}, 0); d.Space(2) }
-func (d *Doc) Text(s string)    { d.write(s, Style{Size: 10}, 0) }
-func (d *Doc) Bold(s string)    { d.write(s, Style{Size: 10, Bold: true}, 0) }
-func (d *Doc) Small(s string)   { d.write(s, Style{Size: 8.5, Gray: true}, 0) }
-func (d *Doc) Mono(s string)    { d.write(s, Style{Size: 8.5, Mono: true}, 0) }
+func (d *Doc) Title(s string) { d.write(s, Style{Size: 18, Bold: true}, 0); d.Space(4) }
+func (d *Doc) Heading(s string) {
+	d.Space(8)
+	d.ensure(40)
+	d.write(s, Style{Size: 12, Bold: true, Color: [3]float64{0.04, 0.29, 0.53}}, 0)
+	d.Space(2)
+}
+func (d *Doc) Text(s string)                               { d.write(s, Style{Size: 10}, 0) }
+func (d *Doc) Bold(s string)                               { d.write(s, Style{Size: 10, Bold: true}, 0) }
+func (d *Doc) Small(s string)                              { d.write(s, Style{Size: 8.5, Gray: true}, 0) }
+func (d *Doc) Mono(s string)                               { d.write(s, Style{Size: 8.5, Mono: true}, 0) }
 func (d *Doc) Indented(s string, st Style, indent float64) { d.write(s, st, indent) }
 
 // KV writes "label: value" with a bold label.
@@ -176,7 +181,6 @@ func decodeImage(data []byte) (img, bool) {
 	zw.Close()
 	return img{data: z.Bytes(), filter: "/FlateDecode", w: b.Dx(), h: b.Dy(), colors: "/DeviceRGB", bits: 8}, true
 }
-
 
 // Bytes renders the document.
 func (d *Doc) Bytes() []byte {

@@ -1,0 +1,38 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}{{$s := $d.S}}
+{{template "adminnav" $d.Admin}}
+<div class="grid main-side">
+  <form method="post" action="/admin/ai" class="card">{{template "csrf" $u}}
+    <h2>Company AI provider</h2>
+    <p class="small muted">The assistant reads a case and suggests policies, a decision, next steps and which templates to use. People always see what is sent first, and nothing is applied unless they choose.</p>
+    <label class="check mt10"><input type="checkbox" name="enabled"{{if $s.Enabled}} checked{{end}}> Enable the company key</label>
+    <div class="fields mt10">
+      <div><label for="prov">Provider</label><select id="prov" name="provider">{{range $d.Providers}}<option value="{{.ID}}"{{if eq .ID $s.Provider}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+      <div><label for="model">Model</label><input id="model" type="text" name="model" value="{{$s.Model}}" placeholder="e.g. gpt-4o-mini, claude-sonnet-4-5, gemini-2.5-flash"></div>
+    </div>
+    <div class="field"><label for="base">Base URL (optional)</label><input id="base" type="text" name="base_url" value="{{$s.BaseURL}}" placeholder="Leave blank for the provider's default"><div class="hint">{{range $d.Providers}}{{if .Hint}}<div>{{.Name}}: {{.Hint}}</div>{{end}}{{end}}</div></div>
+    <div class="field"><label>Who may use the company key</label>
+      <label class="check"><input type="radio" name="access" value="everyone"{{if $s.Everyone}} checked{{end}}> Everyone with access to the app</label>
+      <label class="check"><input type="radio" name="access" value="chosen"{{if not $s.Everyone}} checked{{end}}> Administrators and the people ticked below</label>
+      <div class="people-grid mt8">{{range $d.People}}{{if ne .Role "admin"}}<label class="check small"><input type="checkbox" name="allowed" value="{{.ID}}"{{if index $d.Allowed .ID}} checked{{end}}> {{.Display}}</label>{{end}}{{end}}</div>
+    </div>
+    <div class="row-actions"><button class="btn primary">Save</button><button class="btn" name="test" value="1">Save and test</button></div>
+  </form>
+  <aside class="stack">
+    <section class="card"><h2>Status</h2>
+      <dl class="kv small">
+        <dt>Company key</dt><dd>{{if $d.HasKey}}<span class="chip ok">AI_API_KEY is set</span>{{else}}<span class="chip closed">Not set</span>{{end}}</dd>
+        <dt>Personal keys</dt><dd>{{if $d.CanEncrypt}}<span class="chip ok">Allowed</span>{{else}}<span class="chip closed">Need AI_ENCRYPTION_KEY (32+ characters)</span>{{end}}</dd>
+        <dt>Last 30 days</dt><dd>{{$d.Used}} requests{{if $d.Failed}}, {{$d.Failed}} failed{{end}}</dd>
+      </dl></section>
+    <section class="card"><h2>Setting it up</h2>
+      <ul class="list small">
+        <li><b>Company key:</b> add the provider's API key as the <code>AI_API_KEY</code> secret in Vibe, then push a redeploy commit.</li>
+        <li><b>Personal keys:</b> add a long random <code>AI_ENCRYPTION_KEY</code> secret. People can then add their own key on their Account page; it's encrypted and used only for their requests.</li>
+        <li>A personal key is used first; otherwise the company key, if the person is allowed.</li>
+        <li>Requests are logged without their content. Case text is sent to the provider only when someone confirms.</li>
+        <li>Vibe may need to allow outbound traffic to the provider's host.</li>
+      </ul></section>
+  </aside>
+</div>
+{{end}}

@@ -171,6 +171,7 @@ type Lookup struct {
 	StartedAt   time.Time
 	CompletedAt *time.Time
 	Scheduled   bool
+	Pinned      bool
 }
 
 type EmailRec struct {

@@ -1,0 +1,38 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}
+<div class="head"><div class="grow"><h1>Policy library</h1><div class="sub">Policies, guidelines and provider terms your team decides against. Link them to cases and cite them in decisions.</div></div>
+  {{if $u.IsAdmin}}<a class="btn primary" href="/library?edit=new">New entry</a>{{end}}</div>
+<div class="grid main-side">
+  <div class="stack">
+    {{with $d.Open}}
+    <section class="card" id="open">
+      <h2>{{.Title}} <span class="tag">{{.Category}}</span><span class="tiny">version {{.Version}}</span>{{if $u.IsAdmin}}<a class="right small" href="/library?edit={{.ID}}">Edit</a>{{end}}</h2>
+      {{if .SourceURL}}<p class="small"><a href="{{.SourceURL}}" target="_blank" rel="noopener noreferrer">{{.SourceURL}} ↗</a></p>{{end}}
+      <div class="pre policy-text">{{.Body}}</div>
+      <p class="tiny mt10">Updated {{time .UpdatedAt}}{{if .By}} by {{.By}}{{end}} · linked to {{.Cases}} case(s)</p>
+    </section>
+    {{end}}
+    <form method="get" action="/library" class="inline maxw520"><input type="search" name="q" value="{{$d.Q}}" placeholder="Search titles and text" aria-label="Search the library"><button class="btn">Search</button></form>
+    <section class="card flush">
+      <table><thead><tr><th>Title</th><th>Category</th><th class="hide-sm">Version</th><th class="hide-sm">Cases</th></tr></thead><tbody>
+        {{range $d.Items}}<tr class="click"><td><a class="case-title" href="/library?open={{.ID}}#open">{{.Title}}</a>{{if not .Active}} <span class="chip closed">Retired</span>{{end}}<div class="small muted">{{short .Body 140}}</div></td><td>{{.Category}}</td><td class="hide-sm">{{.Version}}</td><td class="hide-sm">{{.Cases}}</td></tr>
+        {{else}}<tr><td colspan="4" class="empty">{{if $d.Q}}Nothing matches.{{else}}The library is empty.{{if $u.IsAdmin}} Add your first policy.{{end}}{{end}}</td></tr>{{end}}
+      </tbody></table>
+    </section>
+  </div>
+  <aside class="stack">
+    {{with $d.Edit}}{{$e := .}}
+    <form method="post" action="/library" class="card" data-guard>{{template "csrf" $u}}
+      <h2>{{if .ID}}Edit entry{{else}}New entry{{end}}</h2><input type="hidden" name="id" value="{{.ID}}">
+      <div class="field"><label for="lt">Title</label><input id="lt" type="text" name="title" value="{{.Title}}" required></div>
+      <div class="field"><label for="lc">Category</label><select id="lc" name="category">{{range $d.Categories}}<option{{if eq . $e.Category}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+      <div class="field"><label for="lu">Source link (optional)</label><input id="lu" type="text" name="source_url" value="{{.SourceURL}}" placeholder="https://…"></div>
+      <div class="field"><label for="lb">Text</label><textarea id="lb" name="body" class="tall" required>{{.Body}}</textarea><div class="hint">Changing the text creates a new version. Decisions keep citing the version they used.</div></div>
+      <label class="check"><input type="checkbox" name="active"{{if .Active}} checked{{end}}> Available to link and cite</label>
+      <button class="btn primary mt12">Save</button>
+    </form>
+    {{end}}
+    <section class="card"><h2>How it's used</h2><ul class="list small"><li>Link an entry to a case on its Decisions tab, with a note on why it applies.</li><li>When recording a decision, tick the linked entries it rests on. The citation keeps the version number.</li><li>The assistant can suggest which entries fit a case.</li></ul></section>
+  </aside>
+</div>
+{{end}}

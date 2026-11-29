@@ -19,8 +19,12 @@ const maxEvidence = 50 << 20
 
 // files lists evidence and analysed emails. Correspondence originals live
 // in their conversations; filesAll includes them for manifests and exports.
-func (a *App) files(ctx context.Context, caseID int64) []FileRec { return a.fileList(ctx, caseID, false) }
-func (a *App) filesAll(ctx context.Context, caseID int64) []FileRec { return a.fileList(ctx, caseID, true) }
+func (a *App) files(ctx context.Context, caseID int64) []FileRec {
+	return a.fileList(ctx, caseID, false)
+}
+func (a *App) filesAll(ctx context.Context, caseID int64) []FileRec {
+	return a.fileList(ctx, caseID, true)
+}
 
 func (a *App) fileList(ctx context.Context, caseID int64, all bool) []FileRec {
 	rows, err := a.db().QueryContext(ctx, `SELECT f.id, f.kind, f.name, f.content_type, f.size, f.sha256, f.description, `+who("u")+`, f.created_at,

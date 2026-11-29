@@ -195,6 +195,10 @@ func (a *App) myWork(w http.ResponseWriter, r *http.Request, u *User) {
 		rows.Close()
 	}
 	data["Watch"] = watch
+	data["Reviews"] = a.reviews(ctx, `WHERE r.status='requested' AND r.reviewer_id=$1 ORDER BY r.created_at`, u.ID)
+	data["GroupQueue"], _ = a.queryCases(ctx, ` WHERE c.status<>'closed' AND c.assignee_id IS NULL AND c.group_id IN (SELECT group_id FROM group_members WHERE user_id=$1)
+		ORDER BY c.created_at LIMIT 20`, u.ID)
+	data["Away"] = a.awayMap(ctx)
 
 	var stats struct{ Open, Mine, Unassigned, Overdue, Urgent int }
 	a.db().QueryRowContext(ctx, `SELECT

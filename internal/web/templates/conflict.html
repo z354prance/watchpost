@@ -1,0 +1,17 @@
+{{define "content"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}
+<div class="crumbs"><a href="/cases/{{$c.Ref}}">← {{$c.Ref}}</a></div>
+<div class="head"><div class="grow"><h1>Someone else changed this case</h1>
+  <div class="sub">{{if $d.ChangedBy}}{{$d.ChangedBy}} saved changes {{ago $d.At}}{{else}}The case was changed{{end}} while you were editing. Nothing of yours was saved yet. Choose what to keep for each field that differs.</div></div></div>
+<form method="post" action="/cases/{{$c.Ref}}/update" class="card">{{template "csrf" $u}}<input type="hidden" name="version" value="{{$c.Version}}"><input type="hidden" name="tab" value="{{$d.Tab}}">
+  {{range $d.Same}}<input type="hidden" name="{{.Name}}" value="{{.Saved}}">{{end}}
+  {{range $d.Diff}}
+  <fieldset class="merge">
+    <legend>{{.Label}}</legend>
+    <label class="check merge-opt"><input type="radio" name="{{.Name}}" value="{{.Yours}}" checked> <span><b>Your version</b><span class="{{if .Long}}pre {{end}}block">{{if .YoursShow}}{{.YoursShow}}{{else}}<span class="empty">(empty)</span>{{end}}</span></span></label>
+    <label class="check merge-opt"><input type="radio" name="{{.Name}}" value="{{.Saved}}"> <span><b>Saved version</b><span class="{{if .Long}}pre {{end}}block">{{if .SavedShow}}{{.SavedShow}}{{else}}<span class="empty">(empty)</span>{{end}}</span></span></label>
+  </fieldset>
+  {{else}}<p class="notice info">Your edits match what's saved now. Save to continue.</p>{{end}}
+  <div class="row-actions mt12"><button class="btn primary">Save my choices</button><a class="btn ghost" href="/cases/{{$c.Ref}}">Discard my edits</a></div>
+</form>
+{{end}}

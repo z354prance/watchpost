@@ -11,18 +11,26 @@
   <a href="/cases?view=watching" class="{{if eq $d.View "watching"}}on{{end}}">Watching</a>
   <a href="/cases?view=closed" class="{{if eq $d.View "closed"}}on{{end}}">Closed</a>
   <a href="/cases?view=all" class="{{if eq $d.View "all"}}on{{end}}">All</a>
+  {{if $d.Groups}}<a href="/cases?view=mygroups" class="{{if eq $d.View "mygroups"}}on{{end}}">My groups</a>{{end}}
+  {{range $d.Views}}<a href="/cases?{{.Query}}" class="saved{{if eq .Query $d.RawQuery}} on{{end}}" title="{{if .Mine}}Your saved view{{else}}Shared by {{.Owner}}{{end}}">★ {{.Name}}</a>{{end}}
 </div>
 <form class="card u4" method="get" action="/cases">
   <input type="hidden" name="view" value="{{$d.View}}">
-  <div class="fields u5">
+  <div class="fields u5 filters">
     <div><label for="q">Search</label><input id="q" type="search" name="q" value="{{$q.Get "q"}}" placeholder="Title, target, note text, file name or SHA-256"></div>
     <div><label for="kind">Type</label><select id="kind" name="kind"><option value="">Any</option>{{range $d.Kinds}}<option value="{{.}}"{{if eq ($q.Get "kind") .}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
     <div><label for="status">Status</label><select id="status" name="status"><option value="">Any</option>{{range $d.Statuses}}<option value="{{.}}"{{if eq ($q.Get "status") .}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
     <div><label for="priority">Priority</label><select id="priority" name="priority"><option value="">Any</option>{{range $d.Priorities}}<option value="{{.}}"{{if eq ($q.Get "priority") .}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
     <div><label for="tag">Tag</label><input id="tag" type="text" name="tag" value="{{$q.Get "tag"}}"></div>
+    {{if $d.Groups}}<div><label for="group">Group</label><select id="group" name="group"><option value="">Any</option>{{range $d.Groups}}<option value="{{.ID}}"{{if eq (printf "%d" .ID) ($q.Get "group")}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>{{end}}
     <div><button class="btn" type="submit">Filter</button></div>
   </div>
 </form>
+<details class="bare mb14"><summary class="small">Save this view</summary>
+  <form method="post" action="/case-views" class="inline mt8 maxw520">{{template "csrf" .User}}<input type="hidden" name="query" value="{{$d.RawQuery}}">
+    <input type="text" name="name" placeholder="View name" aria-label="View name" required><label class="check small nowrap"><input type="checkbox" name="shared"> Share with team</label><button class="btn sm">Save</button></form>
+  {{range $d.Views}}{{if .Mine}}<form method="post" action="/case-views" class="u11">{{template "csrf" $.User}}<input type="hidden" name="delete" value="{{.ID}}"><button class="linkbtn tiny">Delete “{{.Name}}”</button> </form>{{end}}{{end}}
+</details>
 <section class="card flush">
   {{if $d.Cases}}{{template "casetable" $d.Cases}}{{else}}<p class="empty p24">No cases match.</p>{{end}}
 </section>

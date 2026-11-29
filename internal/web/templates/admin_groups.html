@@ -1,0 +1,29 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}
+{{template "adminnav" $d.Admin}}
+<div class="grid main-side">
+  <div class="stack">
+    {{range $d.Groups}}{{$g := .}}
+    <section class="card">
+      <h2>{{.Name}} <span class="tiny">{{.Open}} open · {{.Unassigned}} unassigned</span><a class="right small" href="/cases?group={{.ID}}&view=active">Cases</a></h2>
+      {{if .Description}}<p class="small muted">{{.Description}}</p>{{end}}
+      <ul class="list small mt8">
+        {{range .Members}}<li class="item-head"><span>{{.Display}}</span><form class="right" method="post" action="/admin/groups">{{template "csrf" $u}}<input type="hidden" name="id" value="{{$g.ID}}"><input type="hidden" name="user" value="{{.ID}}"><button class="linkbtn tiny" name="action" value="remove">Remove</button></form></li>
+        {{else}}<li class="empty">No members yet.</li>{{end}}
+      </ul>
+      <form method="post" action="/admin/groups" class="inline mt10">{{template "csrf" $u}}<input type="hidden" name="id" value="{{.ID}}">
+        <select name="user" aria-label="Person">{{range $d.People}}<option value="{{.ID}}">{{.Display}}</option>{{end}}</select><button class="btn sm" name="action" value="add">Add member</button></form>
+      <form method="post" action="/admin/groups" class="mt10" data-confirm="Delete the group {{.Name}}? Its cases keep their owners.">{{template "csrf" $u}}<input type="hidden" name="id" value="{{.ID}}"><button class="linkbtn tiny" name="action" value="delete">Delete group</button></form>
+    </section>
+    {{else}}<section class="card"><p class="empty">No working groups yet. Groups give teams a shared queue: unassigned cases in your groups appear on My work.</p></section>{{end}}
+  </div>
+  <aside class="stack">
+    <form method="post" action="/admin/groups" class="card">{{template "csrf" $u}}
+      <h2>New group</h2>
+      <div class="field"><label for="gname">Name</label><input id="gname" type="text" name="name" required placeholder="Phishing response"></div>
+      <div class="field"><label for="gdesc">Description</label><input id="gdesc" type="text" name="description"></div>
+      <button class="btn primary" name="action" value="create">Create</button>
+    </form>
+  </aside>
+</div>
+{{end}}

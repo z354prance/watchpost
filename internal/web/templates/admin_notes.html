@@ -1,0 +1,28 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}
+{{template "adminnav" $d.Admin}}
+<div class="grid main-side">
+  <section class="card">
+    <h2>Note templates <a class="right btn sm" href="/admin/notes?edit=new">New template</a></h2>
+    <p class="small muted">Shown above the note box on every case. Choosing one fills the box; nothing is posted until the investigator adds the note.</p>
+    <ul class="list mt10">
+      {{range $d.Templates}}
+      <li><div class="item-head"><b>{{.Name}}</b>{{if not .Active}}<span class="chip closed">Hidden</span>{{end}}<a class="right small" href="/admin/notes?edit={{.ID}}">Edit</a></div>
+        <div class="small muted pre">{{short .Body 200}}</div></li>
+      {{else}}<li class="empty">No note templates yet.</li>{{end}}
+    </ul>
+  </section>
+  <aside class="stack">
+    {{with $d.Edit}}
+    <form method="post" action="/admin/notes" class="card" data-guard>{{template "csrf" $u}}
+      <h2>{{if .ID}}Edit template{{else}}New template{{end}}</h2>
+      <input type="hidden" name="id" value="{{.ID}}">
+      <div class="field"><label for="name">Name</label><input id="name" type="text" name="name" value="{{.Name}}" required></div>
+      <div class="field"><label for="body">Text</label><textarea id="body" name="body" class="tall" required>{{.Body}}</textarea></div>
+      <label class="check"><input type="checkbox" name="active"{{if .Active}} checked{{end}}> Offer this template</label>
+      <button class="btn primary mt12">Save</button>
+    </form>
+    {{end}}
+  </aside>
+</div>
+{{end}}
