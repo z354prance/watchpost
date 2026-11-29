@@ -1,0 +1,31 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="crumbs"><a href="/cases">← Cases</a></div>
+<div class="head"><div class="grow"><h1>New case</h1><div class="sub">Start with what you know; everything can be edited later.</div></div></div>
+<form method="post" action="/cases" class="card maxw820" data-guard>
+  {{template "csrf" .User}}
+  <label>What is this case about?</label>
+  <div class="kinds">
+    <label><input type="radio" name="kind" value="domain"{{if eq $d.Kind "domain"}} checked{{end}}>Domain<span>A website or hostname</span></label>
+    <label><input type="radio" name="kind" value="ip"{{if eq $d.Kind "ip"}} checked{{end}}>IP address<span>A server or sender</span></label>
+    <label><input type="radio" name="kind" value="url"{{if eq $d.Kind "url"}} checked{{end}}>URL<span>A specific link</span></label>
+    <label><input type="radio" name="kind" value="email"{{if eq $d.Kind "email"}} checked{{end}}>Email<span>A sender or message</span></label>
+    <label><input type="radio" name="kind" value="complaint"{{if eq $d.Kind "complaint"}} checked{{end}}>Complaint<span>A report with no single target</span></label>
+  </div>
+  <div class="field"><label for="target">Target</label><input id="target" name="target" type="text" value="{{$d.Target}}" placeholder="example.com, 203.0.113.7, https://…, or sender@example.com" autofocus>
+    <div class="hint">Not needed for complaints. Nothing is visited; lookups are passive and only run when asked.</div></div>
+  <div class="field"><label for="title">Title</label><input id="title" name="title" type="text" maxlength="200" placeholder="Leave blank to use the target"></div>
+  <div class="field"><label for="summary">What was reported?</label><textarea id="summary" name="summary" placeholder="What happened, who reported it, and anything you already know."></textarea></div>
+  <div class="fields">
+    <div><label for="priority">Priority</label><select id="priority" name="priority">{{range $d.Priorities}}<option value="{{.}}"{{if eq . "normal"}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
+    <div><label for="assignee">Owner</label><select id="assignee" name="assignee"><option value="">Unassigned</option>{{range $d.People}}<option value="{{.ID}}"{{if eq .ID $.User.ID}} selected{{end}}>{{.Display}}</option>{{end}}</select></div>
+    <div><label for="due_on">Due date</label><input id="due_on" name="due_on" type="date"></div>
+  </div>
+  <div class="fields">
+    <div><label for="reporter">Reported by</label><input id="reporter" name="reporter" type="text" placeholder="Name, email or ticket number"></div>
+    <div><label for="tags">Tags</label><input id="tags" name="tags" type="text" placeholder="phishing, brand"></div>
+  </div>
+  <label class="check"><input type="checkbox" name="run_lookups" checked> Run DNS and RDAP lookups for the target as soon as the case is created</label>
+  <div class="row-actions mt18"><button class="btn primary" type="submit">Create case</button><a class="btn ghost" href="/cases">Cancel</a></div>
+</form>
+{{end}}

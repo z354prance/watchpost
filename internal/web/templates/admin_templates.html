@@ -1,0 +1,31 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}
+{{template "adminnav" $d.Admin}}
+<div class="grid main-side">
+  <section class="card">
+    <h2>Letter templates <a class="right btn sm" href="/admin/templates?edit=new">New template</a></h2>
+    <ul class="list">
+      {{range $d.Templates}}
+      <li><div class="item-head"><b>{{.Name}}</b>{{if not .Active}}<span class="chip closed">Hidden</span>{{end}}<a class="right small" href="/admin/templates?edit={{.ID}}">Edit</a></div>
+        <div class="small muted">{{.Subject}}</div><div class="tiny">Updated {{ago .UpdatedAt}} by {{.By}}</div></li>
+      {{end}}
+    </ul>
+  </section>
+  <aside class="stack">
+    {{with $d.Edit}}
+    <form method="post" action="/admin/templates" class="card" data-guard>{{template "csrf" $u}}
+      <h2>{{if .ID}}Edit template{{else}}New template{{end}}</h2>
+      <input type="hidden" name="id" value="{{.ID}}">
+      <div class="field"><label for="name">Name</label><input id="name" type="text" name="name" value="{{.Name}}" required></div>
+      <div class="field"><label for="subject">Subject</label><input id="subject" type="text" name="subject" value="{{.Subject}}" required></div>
+      <div class="field"><label for="body">Body</label><textarea id="body" name="body" class="tall" required>{{.Body}}</textarea></div>
+      <label class="check"><input type="checkbox" name="active"{{if .Active}} checked{{end}}> Offer this template when drafting</label>
+      <button class="btn primary mt12">Save template</button>
+    </form>
+    {{end}}
+    <section class="card"><h2>Fields</h2>
+      <p class="small">These are replaced when a draft is created; anything else is left exactly as typed. Put [bracketed prompts] where investigators must write something.</p>
+      <ul class="list small mono"><li>{{"{{case.ref}}"}}</li><li>{{"{{case.title}}"}}</li><li>{{"{{case.target}}"}}</li><li>{{"{{case.kind}}"}}</li><li>{{"{{recipient}}"}}</li><li>{{"{{investigator.name}}"}}</li><li>{{"{{investigator.email}}"}}</li><li>{{"{{org.name}}"}}</li><li>{{"{{today}}"}}</li></ul></section>
+  </aside>
+</div>
+{{end}}

@@ -1,0 +1,462 @@
+{{define "content"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
+<div class="crumbs"><a href="/cases">← Cases</a></div>
+<div class="head">
+  <div class="grow">
+    <h1>{{$c.Title}} {{template "status" $c.Status}}{{if ne $c.Priority "normal"}}<span class="chip {{$c.Priority}}">{{title $c.Priority}}</span>{{end}}</h1>
+    <div class="sub"><span class="ref">{{$c.Ref}}</span> · <span class="kind">{{$c.Kind}}</span>{{if $c.Target}} · <span class="mono break">{{$c.Target}}</span>{{end}} · opened <time datetime="{{iso $c.CreatedAt}}">{{date $c.CreatedAt}}</time> by {{$c.CreatedBy}}</div>
+  </div>
+  <div class="row-actions">
+    <form method="post" action="{{$base}}/watch">{{template "csrf" $u}}<input type="hidden" name="return" value="{{$base}}?tab={{$d.Tab}}"><button class="btn">{{if $c.Watching}}Watching ✓{{else}}Watch{{end}}</button></form>
+    {{if ne $c.AssigneeID $u.ID}}<form method="post" action="{{$base}}/claim">{{template "csrf" $u}}<button class="btn primary">Take this case</button></form>{{end}}
+  </div>
+</div>
+
+<div class="card u8">
+  <div class="row-actions small">
+    <span><span class="muted">Owner</span> <b>{{if $c.Assignee}}{{$c.Assignee}}{{else}}Unassigned{{end}}</b></span>
+    <span class="muted">·</span>
+    <span><span class="muted">Due</span> <b>{{if $c.DueOn}}{{$c.DueOn}}{{if overdue $c.DueOn}} <span class="chip bad plain">overdue</span>{{end}}{{else}}—{{end}}</b></span>
+    <span class="muted">·</span>
+    <span><span class="muted">Evidence</span> <b>{{len $d.Files}}</b></span>
+    <span class="muted">·</span>
+    <span><span class="muted">Open follow-ups</span> <b>{{$n := 0}}{{range $d.Followups}}{{if not .DoneAt}}{{$n = add $n 1}}{{end}}{{end}}{{$n}}</b></span>
+    {{if $c.Outcome}}<span class="muted">·</span><span><span class="muted">Outcome</span> <b>{{$c.Outcome}}</b></span>{{end}}
+    <span class="right">{{range $c.Tags}}<span class="tag">{{.}}<form method="post" action="{{$base}}/tags/remove">{{template "csrf" $u}}<input type="hidden" name="tag" value="{{.}}"><input type="hidden" name="tab" value="{{$d.Tab}}"><button title="Remove tag" aria-label="Remove tag {{.}}">×</button></form></span> {{end}}</span>
+  </div>
+</div>
+
+<nav class="tabs">
+  <a href="{{$base}}" class="{{if eq $d.Tab "overview"}}on{{end}}">Overview<span class="n">{{len $d.Notes}}</span></a>
+  <a href="{{$base}}?tab=investigation" class="{{if eq $d.Tab "investigation"}}on{{end}}">Investigation<span class="n">{{len $d.Lookups}}</span></a>
+  <a href="{{$base}}?tab=evidence" class="{{if eq $d.Tab "evidence"}}on{{end}}">Evidence<span class="n">{{len $d.Files}}</span></a>
+  <a href="{{$base}}?tab=correspondence" class="{{if eq $d.Tab "correspondence"}}on{{end}}">Correspondence<span class="n">{{len $d.Comms}}</span></a>
+  <a href="{{$base}}?tab=decisions" class="{{if eq $d.Tab "decisions"}}on{{end}}">Decisions<span class="n">{{len $d.Decisions}}</span></a>
+  <a href="{{$base}}?tab=exports" class="{{if eq $d.Tab "exports"}}on{{end}}">Exports<span class="n">{{len $d.Exports}}</span></a>
+  <a href="{{$base}}?tab=activity" class="{{if eq $d.Tab "activity"}}on{{end}}">Activity</a>
+</nav>
+
+{{if eq $d.Tab "overview"}}{{template "tab-overview" .}}{{end}}
+{{if eq $d.Tab "investigation"}}{{template "tab-investigation" .}}{{end}}
+{{if eq $d.Tab "evidence"}}{{template "tab-evidence" .}}{{end}}
+{{if eq $d.Tab "correspondence"}}{{template "tab-correspondence" .}}{{end}}
+{{if eq $d.Tab "decisions"}}{{template "tab-decisions" .}}{{end}}
+{{if eq $d.Tab "exports"}}{{template "tab-exports" .}}{{end}}
+{{if eq $d.Tab "activity"}}{{template "tab-activity" .}}{{end}}
+{{end}}
+
+{{/* ───────────── Overview ───────────── */}}
+{{define "tab-overview"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
+<div class="grid main-side">
+  <div class="stack">
+    {{if $c.Summary}}<section class="card"><h2>Summary</h2><div class="pre">{{$c.Summary}}</div>{{if $c.Reporter}}<p class="small muted mt10">Reported by {{$c.Reporter}}</p>{{end}}</section>{{end}}
+    {{if $d.Pinned}}
+    <section class="card"><h2>Key findings <span class="tiny">pinned notes</span></h2>
+      <ul class="list">{{range $d.Pinned}}<li><div class="small muted">{{.Author}} · <time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></div><div class="pre">{{.Body}}</div></li>{{end}}</ul>
+    </section>
+    {{end}}
+    <section class="card">
+      <h2>Notes</h2>
+      <div class="feed">
+        {{range $d.Notes}}
+        <div class="msg{{if .Pinned}} pinned{{end}}">
+          <div class="avatar">{{initials .Author}}</div>
+          <div class="bubble">
+            <div class="meta"><b>{{.Author}}</b><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time>
+              <form class="right" method="post" action="{{$base}}/notes/{{.ID}}/pin">{{template "csrf" $u}}<button class="linkbtn tiny">{{if .Pinned}}Unpin{{else}}Pin as key finding{{end}}</button></form></div>
+            <div class="body">{{.Body}}</div>
+          </div>
+        </div>
+        {{else}}<p class="empty">No notes yet. Record what you find as you go; notes can't be edited later, so they form a reliable trail.</p>{{end}}
+      </div>
+      <form id="latest" class="composer" method="post" action="{{$base}}/notes" data-guard>
+        {{template "csrf" $u}}
+        <textarea name="body" placeholder="Add a note. Mention a teammate with @ and the first part of their email, e.g. @jsmith" required></textarea>
+        <div class="row-actions mt8"><button class="btn primary">Add note</button><span class="tiny">Notes are permanent and appear in exports.</span></div>
+      </form>
+    </section>
+  </div>
+
+  <aside class="stack">
+    <section class="card">
+      <h2>Details</h2>
+      <form method="post" action="{{$base}}/update" data-guard>
+        {{template "csrf" $u}}<input type="hidden" name="version" value="{{$c.Version}}">
+        <div class="field"><label for="title">Title</label><input id="title" name="title" type="text" value="{{$c.Title}}"></div>
+        <div class="fields cols2">
+          <div><label for="status">Status</label><select id="status" name="status">{{range $d.Statuses}}{{if ne . "closed"}}<option value="{{.}}"{{if eq . $c.Status}} selected{{end}}>{{title .}}</option>{{end}}{{end}}{{if eq $c.Status "closed"}}<option selected value="closed">Closed</option>{{end}}</select></div>
+          <div><label for="priority">Priority</label><select id="priority" name="priority">{{range $d.Priorities}}<option value="{{.}}"{{if eq . $c.Priority}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
+        </div>
+        <div class="field"><label for="assignee">Owner</label><select id="assignee" name="assignee"><option value="">Unassigned</option>{{range $d.People}}<option value="{{.ID}}"{{if eq .ID $c.AssigneeID}} selected{{end}}>{{.Display}}</option>{{end}}</select></div>
+        <div class="field"><label for="due_on">Due date</label><input id="due_on" name="due_on" type="date" value="{{$c.DueOn}}"></div>
+        <div class="field"><label for="target">Target</label><input id="target" name="target" type="text" value="{{$c.Target}}"></div>
+        <div class="field"><label for="reporter">Reported by</label><input id="reporter" name="reporter" type="text" value="{{$c.Reporter}}"></div>
+        <div class="field"><label for="summary">Summary</label><textarea id="summary" name="summary">{{$c.Summary}}</textarea></div>
+        <button class="btn">Save details</button>
+      </form>
+      <hr>
+      <form method="post" action="{{$base}}/tags" class="inline">{{template "csrf" $u}}<input type="text" name="tag" placeholder="Add tags, comma separated" aria-label="Add tags"><button class="btn sm">Add</button></form>
+    </section>
+
+    <section class="card">
+      <h2>Follow-ups</h2>
+      <ul class="list">
+        {{range $d.Followups}}
+        <li class="small">
+          <div class="item-head">
+            {{if .DoneAt}}<span class="chip done">Done</span>{{else if overdue .DueOn}}<span class="chip bad">Overdue</span>{{else if dueToday .DueOn}}<span class="chip waiting">Today</span>{{else}}<span class="chip plain">{{.DueOn}}</span>{{end}}
+            <span>{{.Title}}</span>
+          </div>
+          <div class="tiny">due {{.DueOn}}{{if .Assignee}} · {{.Assignee}}{{end}}{{if .DoneAt}} · done by {{.DoneBy}}{{end}}</div>
+          {{if not .DoneAt}}<form class="mt4" method="post" action="{{$base}}/followups/{{.ID}}/done">{{template "csrf" $u}}<button class="btn sm">Mark done</button></form>{{end}}
+        </li>
+        {{else}}<li class="empty small">None scheduled.</li>{{end}}
+      </ul>
+      <details class="bare mt10"><summary class="small">Schedule a follow-up</summary>
+        <form class="mt8" method="post" action="{{$base}}/followups">{{template "csrf" $u}}
+          <div class="field"><input name="title" type="text" placeholder="e.g. Check whether the site is down" required aria-label="Follow-up"></div>
+          <div class="fields cols2"><input name="due_on" type="date" required aria-label="Due date">
+            <select name="assignee" aria-label="For"><option value="">Case owner</option>{{range $d.People}}<option value="{{.ID}}">{{.Display}}</option>{{end}}</select></div>
+          <button class="btn sm">Schedule</button>
+        </form>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>Escalations</h2>
+      <ul class="list">
+        {{range $d.Escalations}}
+        <li class="small">
+          <div class="item-head">{{if eq .Status "open"}}<span class="chip urgent">Open</span>{{else}}<span class="chip done">Resolved</span>{{end}}<span class="muted">{{.RaisedBy}} → {{if .To}}{{.To}}{{else}}administrators{{end}}</span></div>
+          <div>{{.Reason}}</div>
+          {{if .Resolution}}<div class="muted">Resolution ({{.ResolvedBy}}): {{.Resolution}}</div>{{end}}
+          {{if eq .Status "open"}}<form method="post" action="{{$base}}/escalations/{{.ID}}/resolve" class="inline mt6">{{template "csrf" $u}}<input name="resolution" type="text" placeholder="Resolution" aria-label="Resolution" required><button class="btn sm">Resolve</button></form>{{end}}
+        </li>
+        {{else}}<li class="empty small">None.</li>{{end}}
+      </ul>
+      <details class="bare mt10"><summary class="small">Escalate this case</summary>
+        <form class="mt8" method="post" action="{{$base}}/escalations">{{template "csrf" $u}}
+          <div class="field"><select name="to" aria-label="Escalate to"><option value="">All administrators</option>{{range $d.People}}<option value="{{.ID}}">{{.Display}}</option>{{end}}</select></div>
+          <div class="field"><textarea name="reason" placeholder="What decision or help do you need?" required></textarea></div>
+          <button class="btn sm">Escalate</button>
+        </form>
+      </details>
+    </section>
+
+    <section class="card">
+      <h2>Linked cases</h2>
+      <ul class="list">
+        {{range $d.Links}}<li class="small"><div class="item-head"><a href="/cases/{{.Ref}}"><b>{{.Ref}}</b> · {{.Title}}</a>{{template "status" .Status}}
+          <form class="right" method="post" action="{{$base}}/links/remove">{{template "csrf" $u}}<input type="hidden" name="ref" value="{{.Ref}}"><button class="linkbtn tiny">Unlink</button></form></div>{{if .Note}}<div class="muted">{{.Note}}</div>{{end}}</li>
+        {{else}}<li class="empty small">None.</li>{{end}}
+      </ul>
+      <form class="mt10" method="post" action="{{$base}}/links">{{template "csrf" $u}}
+        <div class="inline"><input name="ref" type="text" placeholder="WP-1001" aria-label="Case reference" required><input name="note" type="text" placeholder="Why (optional)" aria-label="Link note"><button class="btn sm">Link</button></div>
+      </form>
+    </section>
+  </aside>
+</div>
+{{end}}
+
+{{/* ───────────── Investigation ───────────── */}}
+{{define "tab-investigation"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
+<div class="grid main-side"{{if $d.Running}} data-refresh{{end}}>
+  <div class="stack">
+    <section class="card">
+      <h2>Lookups</h2>
+      {{with $d.LookupTarget}}
+      <form method="post" action="{{$base}}/lookups">{{template "csrf" $u}}
+        <p class="small muted">Passive lookups for <b class="mono">{{.Value}}</b>. Nothing contacts the target itself.</p>
+        <div class="row-actions u9">
+          <label class="check"><input type="checkbox" name="kind" value="dns" checked> DNS records</label>
+          <label class="check"><input type="checkbox" name="kind" value="rdap" checked> RDAP registration</label>
+          {{if eq .Kind "ip"}}
+          <label class="check"><input type="checkbox" name="kind" value="network" checked> Network context (Team Cymru)</label>
+          <label class="check"><input type="checkbox" name="kind" value="reputation"> Email reputation (SpamCop)</label>
+          {{end}}
+        </div>
+        <button class="btn primary">Run lookups</button>
+        {{if eq .Kind "ip"}}<p class="tiny mt8">Network context and reputation send this IP, as a DNS question, to the provider through the resolver.</p>{{end}}
+      </form>
+      {{else}}
+      <p class="muted">{{if eq $c.Kind "complaint"}}Complaint cases have no technical target. Look up an indicator below, or link a domain or IP case.{{else}}Add a valid target in the case details to run lookups.{{end}}</p>
+      {{end}}
+      <details class="bare mt12"><summary class="small">Look up another indicator from this case</summary>
+        <form class="mt8" method="post" action="{{$base}}/lookups">{{template "csrf" $u}}
+          <div class="inline"><input name="target" type="text" placeholder="Domain or public IP" aria-label="Indicator" required>
+            <select name="kind" aria-label="Lookup"><option value="dns">DNS</option><option value="rdap">RDAP</option><option value="network">Network context (IP)</option><option value="reputation">Reputation (IPv4)</option></select>
+            <button class="btn sm">Run</button></div>
+        </form>
+      </details>
+    </section>
+
+    {{range $d.Lookups}}
+    <section class="card">
+      <h2><span>{{if eq .Kind "dns"}}DNS{{else if eq .Kind "rdap"}}RDAP{{else if eq .Kind "network"}}Network context{{else}}Reputation{{end}} · <span class="mono">{{.Target}}</span></span>
+        <span class="chip {{.Status}}">{{if eq .Status "running"}}Running{{else if eq .Status "done"}}Complete{{else}}Unavailable{{end}}</span>
+        <span class="right tiny"><time datetime="{{iso .StartedAt}}">{{time .StartedAt}}</time> · {{.By}}</span></h2>
+      {{if eq .Status "failed"}}<p class="notice">{{.Error}}<br><span class="small">This is not a clean result.</span></p>{{end}}
+      {{if eq .Status "done"}}{{template "lookupresult" .}}{{end}}
+      {{if .Raw}}<details class="mt10"><summary class="small">Raw RDAP response</summary><pre>{{printf "%s" .Raw}}</pre></details>{{end}}
+    </section>
+    {{end}}
+
+    <section class="card" id="email">
+      <h2>Email analysis</h2>
+      {{range $d.Emails}}{{$r := .Result}}
+      <details{{if eq (len $d.Emails) 1}} open{{end}}>
+        <summary>{{if $r.subject}}{{$r.subject}}{{else}}(no subject){{end}} <span class="tiny">{{.FileName}} · {{ago .CreatedAt}}</span></summary>
+        <p class="tiny">Header claims can be forged; routing and authentication lines are what the message says about itself.</p>
+        <dl class="kv small">
+          <dt>From</dt><dd>{{$r.from}}</dd>
+          {{if $r.reply_to}}<dt>Reply-To</dt><dd>{{$r.reply_to}}</dd>{{end}}
+          {{if $r.return_path}}<dt>Return-Path</dt><dd>{{$r.return_path}}</dd>{{end}}
+          <dt>To</dt><dd>{{$r.to}}</dd>
+          <dt>Date</dt><dd>{{$r.date}}</dd>
+          <dt>Message-ID</dt><dd class="mono break">{{$r.message_id}}</dd>
+          {{with $r.authentication}}<dt>Authentication</dt><dd>{{range .}}<span class="tag mono">{{.}}</span> {{end}}</dd>{{end}}
+        </dl>
+        {{with $r.warnings}}<div class="notice mt10">{{range .}}<div>{{.}}</div>{{end}}</div>{{end}}
+        {{with $r.public_ips}}<h class="mt14"3>Public IPs in the routing headers</h3>
+          <div class="row-actions mt6">{{range .}}<form method="post" action="{{$base}}/lookups" class="inline">{{template "csrf" $u}}<input type="hidden" name="target" value="{{.}}"><input type="hidden" name="kind" value="network"><input type="hidden" name="kind" value="rdap"><span class="mono">{{.}}</span><button class="btn sm" title="Network context and RDAP">Look up</button></form>{{end}}</div>{{end}}
+        {{with $r.hops}}<h class="mt14"3>Received chain (newest first)</h3><table class="small"><thead><tr><th>From</th><th>By</th><th>Date</th></tr></thead><tbody>{{range .}}<tr><td class="mono break">{{.from}}</td><td class="mono break">{{.by}}</td><td class="nowrap">{{.date}}</td></tr>{{end}}</tbody></table>{{end}}
+        {{with $r.links}}<h class="mt14"3>Links ({{len .}})</h3><table class="small"><thead><tr><th>Host</th><th>URL (not visited)</th></tr></thead><tbody>{{range .}}<tr><td class="mono">{{.host}}{{if .text_host_differs}} <span class="chip bad plain" title="The link text names a different host: {{.text}}">text differs</span>{{end}}</td><td class="mono break">{{.url}}</td></tr>{{end}}</tbody></table>{{end}}
+        {{with $r.attachments}}<h class="mt14"3>Attachments and parts</h3><table class="small"><thead><tr><th>Name</th><th>Type</th><th>Size</th><th>SHA-256</th></tr></thead><tbody>{{range .}}<tr><td>{{.name}}</td><td>{{.type}}</td><td class="nowrap">{{.size}} B</td><td class="mono break">{{.sha256}}</td></tr>{{end}}</tbody></table>{{end}}
+      </details>
+      {{else}}<p class="empty">No email imported yet.</p>{{end}}
+      <form class="mt14" method="post" action="{{$base}}/email" enctype="multipart/form-data">{{template "csrf" $u}}
+        <div class="fields cols2">
+          <div><label for="eml">Import a saved message (.eml)</label><input id="eml" type="file" name="file" accept=".eml,message/rfc822"></div>
+          <div><label for="headers">…or paste the full headers</label><textarea class="minh60" id="headers" name="headers" placeholder="Received: from …"></textarea></div>
+        </div>
+        <button class="btn">Import and analyse</button> <span class="tiny">The original is kept byte-for-byte as evidence. Nothing in it is opened, rendered or visited.</span>
+      </form>
+    </section>
+  </div>
+  <aside class="stack">
+    <section class="card">
+      <h2>About these tools</h2>
+      <ul class="list small">
+        <li><b>DNS</b> asks the resolver for A, AAAA, CNAME, MX, NS and TXT (or PTR for an IP).</li>
+        <li><b>RDAP</b> fetches registration data through rdap.org.</li>
+        <li><b>Network context</b> asks Team Cymru which networks announce an IP. It describes routing, not who runs the service.</li>
+        <li><b>Reputation</b> checks the SpamCop list. A listing is an email-reporting signal; no listing doesn't mean safe.</li>
+        <li>Recent answers are reused for 10 minutes.</li>
+      </ul>
+      <p class="small mt10"><a href="/tools/url">Open the URL inspector →</a></p>
+    </section>
+  </aside>
+</div>
+{{end}}
+
+{{/* ───────────── Evidence ───────────── */}}
+{{define "tab-evidence"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
+<div class="grid main-side">
+  <section class="card flush">
+    <h2>Evidence <form class="right" method="post" action="{{$base}}/evidence/verify">{{template "csrf" $u}}<button class="btn sm" title="Recompute every file's SHA-256 from the stored bytes">Verify integrity</button></form></h2>
+    <div class="mt12">
+    {{if $d.Files}}
+    <table>
+      <thead><tr><th>File</th><th class="hide-sm">Size</th><th class="hide-sm">Added</th><th>SHA-256</th></tr></thead>
+      <tbody>
+      {{range $d.Files}}
+      <tr>
+        <td><a href="{{$base}}/evidence/{{.ID}}">{{.Name}}</a>{{if or (eq .ContentType "image/png") (eq .ContentType "image/jpeg") (eq .ContentType "image/gif") (eq .ContentType "image/webp")}} · <a class="small" href="{{$base}}/evidence/{{.ID}}?view=1" target="_blank" rel="noopener">view</a>{{end}}
+          {{if eq .Kind "email"}} <span class="tag">email</span>{{end}}{{if .Duplicate}} <span class="chip waiting plain" title="Another file in this case has the same SHA-256">duplicate</span>{{end}}
+          {{if .Description}}<div class="small muted">{{.Description}}</div>{{end}}<div class="tiny">{{.ContentType}}</div></td>
+        <td class="hide-sm nowrap">{{bytes .Size}}</td>
+        <td class="hide-sm small">{{.Uploader}}<div class="tiny"><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></div></td>
+        <td class="mono small break maxw220">{{.SHA256}}</td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}<p class="empty u10">No evidence yet.</p>{{end}}
+    </div>
+  </section>
+  <aside class="stack">
+    <section class="card">
+      <h2>Add evidence</h2>
+      <form method="post" action="{{$base}}/evidence" enctype="multipart/form-data">{{template "csrf" $u}}
+        <div class="field"><input type="file" name="file" required aria-label="File"><div class="hint">Up to 50 MiB. Stored byte-for-byte with its SHA-256; never opened or run.</div></div>
+        <div class="field"><label for="desc">Description</label><input id="desc" type="text" name="description" placeholder="What is this and where did it come from?"></div>
+        <label class="check small"><input type="checkbox" name="keep_duplicate"> Keep a second copy if this exact file is already here</label>
+        <button class="btn primary mt10">Upload</button>
+      </form>
+      <p class="tiny mt12">For email messages, use Investigation → Email analysis so headers, links and attachments are read too.</p>
+    </section>
+  </aside>
+</div>
+{{end}}
+
+{{/* ───────────── Correspondence ───────────── */}}
+{{define "tab-correspondence"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
+<div class="grid main-side">
+  <div class="stack">
+    <section class="card">
+      <h2>Letters</h2>
+      <ul class="list">
+        {{range $d.Letters}}
+        <li><div class="item-head">{{if eq .Status "sent"}}<span class="chip done">Sent</span>{{else}}<span class="chip new">Draft</span>{{end}}
+          <a href="{{$base}}/letters/{{.ID}}"><b>{{.Subject}}</b></a><span class="tiny right">{{if .SentAt}}sent {{time .SentAt}} by {{.SentBy}}{{else}}updated {{ago .UpdatedAt}}{{end}}</span></div>
+          <div class="small muted">To {{if .Recipient}}{{.Recipient}}{{else}}(no recipient){{end}} · drafted by {{.By}}</div></li>
+        {{else}}<li class="empty">No letters yet.</li>{{end}}
+      </ul>
+    </section>
+    <section class="card">
+      <h2>Communication log</h2>
+      <ul class="list">
+        {{range $d.Comms}}
+        <li>
+          <div class="item-head"><span class="chip {{if eq .Direction "outbound"}}investigating{{else}}ok{{end}}">{{if eq .Direction "outbound"}}Sent{{else}}Received{{end}}</span>
+            <b>{{if .Subject}}{{.Subject}}{{else}}{{title .Channel}}{{end}}</b>
+            <span class="tiny right"><time datetime="{{iso .OccurredAt}}">{{time .OccurredAt}}</time></span></div>
+          <div class="small muted">{{title .Channel}} {{if eq .Direction "outbound"}}to{{else}}from{{end}} {{if .Counterparty}}{{.Counterparty}}{{else}}—{{end}} · recorded by {{.By}}{{if .LetterID}} · <a href="{{$base}}/letters/{{.LetterID}}">letter</a>{{end}}</div>
+          {{if .Body}}<details class="bare"><summary class="small">Show text</summary><div class="small pre">{{.Body}}</div></details>{{end}}
+          {{if .ResponseDue}}<div class="small mt4">{{if .RespondedAt}}<span class="chip done">Reply received</span> <span class="tiny">{{time .RespondedAt}}</span>{{else}}{{if overdue .ResponseDue}}<span class="chip bad">Reply overdue</span>{{else}}<span class="chip waiting">Awaiting reply</span>{{end}} <span class="tiny">expected by {{.ResponseDue}}</span>
+            <form class="u11" method="post" action="{{$base}}/communications/{{.ID}}/responded">{{template "csrf" $u}}<button class="linkbtn small">Mark reply received</button></form>{{end}}</div>{{end}}
+        </li>
+        {{else}}<li class="empty">Nothing recorded yet.</li>{{end}}
+      </ul>
+    </section>
+  </div>
+  <aside class="stack">
+    <section class="card">
+      <h2>Draft a letter</h2>
+      <form method="post" action="{{$base}}/letters">{{template "csrf" $u}}
+        <div class="field"><label for="tpl">Template</label><select id="tpl" name="template"><option value="">Blank letter</option>{{range $d.Templates}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></div>
+        <div class="field"><label for="rcpt">Recipient</label><input id="rcpt" type="text" name="recipient" placeholder="abuse@provider.example"></div>
+        <button class="btn primary">Create draft</button>
+      </form>
+      {{if $u.IsAdmin}}<p class="tiny mt10"><a href="/admin/templates">Manage templates</a> · <a href="/admin/letterhead">Letterhead</a></p>{{end}}
+    </section>
+    <section class="card">
+      <h2>Record a communication</h2>
+      <form method="post" action="{{$base}}/communications">{{template "csrf" $u}}
+        <div class="fields cols2">
+          <div><label for="dir">Direction</label><select id="dir" name="direction"><option value="outbound">Sent</option><option value="inbound">Received</option></select></div>
+          <div><label for="ch">Channel</label><select id="ch" name="channel"><option>email</option><option>web form</option><option>phone</option><option>letter</option><option>chat</option><option>other</option></select></div>
+        </div>
+        <div class="field"><label for="cp">With</label><input id="cp" type="text" name="counterparty" placeholder="Who you contacted or heard from"></div>
+        <div class="field"><label for="subj">Subject</label><input id="subj" type="text" name="subject"></div>
+        <div class="field"><label for="cbody">Text or summary</label><textarea id="cbody" name="body"></textarea></div>
+        <div class="fields cols2">
+          <div><label for="when">When</label><input id="when" type="datetime-local" name="occurred_at"></div>
+          <div><label for="rd">Reply expected by</label><input id="rd" type="date" name="response_due"></div>
+        </div>
+        <p class="hint mtn6">For sent items, a reply date adds a follow-up.</p>
+        <button class="btn">Record</button>
+      </form>
+    </section>
+  </aside>
+</div>
+{{end}}
+
+{{/* ───────────── Decisions ───────────── */}}
+{{define "tab-decisions"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
+<div class="grid main-side">
+  <section class="card">
+    <h2>Decision record</h2>
+    <ul class="list">
+      {{range $d.Decisions}}
+      <li><div class="item-head"><span class="chip {{if eq .Category "Closure"}}closed{{else}}new{{end}} plain">{{.Category}}</span><b>{{.Author}}</b><span class="tiny right"><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></span></div>
+        <div class="u12">{{.Rationale}}</div></li>
+      {{else}}<li class="empty">No decisions recorded. Each decision is kept permanently with who made it and when.</li>{{end}}
+    </ul>
+    <form class="u13" method="post" action="{{$base}}/decisions" data-guard>{{template "csrf" $u}}
+      <div class="fields u14"><div><label for="cat">Category</label><select id="cat" name="category">{{range $d.DecisionCategories}}<option>{{.}}</option>{{end}}</select></div><div></div></div>
+      <div class="field"><label for="rat">Decision and reasoning</label><textarea id="rat" name="rationale" required placeholder="What was decided, why, and what it rests on."></textarea></div>
+      <button class="btn primary">Record decision</button>
+    </form>
+  </section>
+  <aside class="stack">
+    {{if eq $c.Status "closed"}}
+    <section class="card">
+      <h2>Closed</h2>
+      <p><span class="chip closed">{{$c.Outcome}}</span></p>
+      <p class="small muted">Closed {{time $c.ClosedAt}}.</p>
+      <form method="post" action="{{$base}}/reopen">{{template "csrf" $u}}
+        <div class="field"><input type="text" name="reason" placeholder="Why reopen? (optional)" aria-label="Reason"></div>
+        <button class="btn">Reopen case</button></form>
+    </section>
+    {{else}}
+    <section class="card">
+      <h2>Close case</h2>
+      <form method="post" action="{{$base}}/close" data-confirm="Close {{$c.Ref}}?">{{template "csrf" $u}}
+        <div class="field"><label for="outcome">Outcome</label><select id="outcome" name="outcome" required><option value="">Choose…</option>{{range $d.Outcomes}}<option>{{.}}</option>{{end}}</select></div>
+        <div class="field"><label for="reason">Closing note</label><textarea id="reason" name="reason" placeholder="Recorded as a closure decision."></textarea></div>
+        <button class="btn primary">Close case</button>
+      </form>
+      <p class="tiny mt10">Open follow-ups stay on the case and reappear if it is reopened.</p>
+    </section>
+    {{end}}
+  </aside>
+</div>
+{{end}}
+
+{{/* ───────────── Exports ───────────── */}}
+{{define "tab-exports"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
+<div class="grid main-side">
+  <div class="stack">
+    <section class="card">
+      <h2>Complete exports</h2>
+      <div class="grid g2">
+        <form method="post" action="{{$base}}/exports" class="card u15">{{template "csrf" $u}}<input type="hidden" name="kind" value="pdf">
+          <h3>Case report (PDF)</h3><p class="small muted u16">Every record on the case as a readable report.</p><button class="btn primary">Create PDF</button></form>
+        <form method="post" action="{{$base}}/exports" class="card u17">{{template "csrf" $u}}<input type="hidden" name="kind" value="zip">
+          <h3>Complete case (ZIP)</h3><p class="small muted u16">Report, case.json, original evidence, emails and sent letters, with SHA256SUMS. Hashes are re-checked first.</p><button class="btn primary">Create ZIP</button></form>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Selected-content report</h2>
+      <p class="small muted">Choose exactly what to share. Nothing is preselected and selected text is not redacted.</p>
+      <form class="mt12" method="post" action="{{$base}}/exports">{{template "csrf" $u}}<input type="hidden" name="kind" value="selected">
+        <label class="check"><input type="checkbox" name="summary"> Case details and summary</label>
+        {{if $d.Notes}}<details class="mt10"><summary>Notes ({{len $d.Notes}})</summary>{{range $d.Notes}}<label class="check small"><input type="checkbox" name="note" value="{{.ID}}"> <span><b>{{.Author}}</b> · {{time .CreatedAt}} — {{short .Body 140}}</span></label>{{end}}</details>{{end}}
+        {{if $d.Decisions}}<details><summary>Decisions ({{len $d.Decisions}})</summary>{{range $d.Decisions}}<label class="check small"><input type="checkbox" name="decision" value="{{.ID}}"> <span><b>{{.Category}}</b> · {{.Author}} — {{short .Rationale 140}}</span></label>{{end}}</details>{{end}}
+        {{if $d.Comms}}<details><summary>Communications ({{len $d.Comms}})</summary>{{range $d.Comms}}<label class="check small"><input type="checkbox" name="comm" value="{{.ID}}"> <span>{{title .Direction}} · {{.Counterparty}} — {{.Subject}}</span></label>{{end}}</details>{{end}}
+        {{if $d.Lookups}}<details><summary>Lookups ({{len $d.Lookups}})</summary>{{range $d.Lookups}}<label class="check small"><input type="checkbox" name="lookup" value="{{.ID}}"> <span>{{.Kind}} · {{.Target}} · {{.Status}} · {{time .StartedAt}}</span></label>{{end}}</details>{{end}}
+        {{if $d.Files}}<details><summary>Evidence manifest entries ({{len $d.Files}})</summary>{{range $d.Files}}<label class="check small"><input type="checkbox" name="file" value="{{.ID}}"> <span>{{.Name}} · {{bytes .Size}} (name, hash and description only)</span></label>{{end}}</details>{{end}}
+        <button class="btn primary mt14">Create selected PDF</button>
+      </form>
+    </section>
+  </div>
+  <aside class="stack">
+    <section class="card">
+      <h2>Export history</h2>
+      <ul class="list small">
+        {{range $d.Exports}}
+        <li><a href="{{$base}}/exports/{{.ID}}"><b>{{.Name}}</b></a><div class="muted">{{.Scope}}</div><div class="tiny">{{bytes .Size}} · {{.By}} · {{time .CreatedAt}}</div><div class="tiny mono break">SHA-256 {{.SHA256}}</div></li>
+        {{else}}<li class="empty">No exports yet.</li>{{end}}
+      </ul>
+    </section>
+  </aside>
+</div>
+{{end}}
+
+{{/* ───────────── Activity ───────────── */}}
+{{define "tab-activity"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
+<section class="card flush">
+  <table>
+    <thead><tr><th>When</th><th>Who</th><th>What</th></tr></thead>
+    <tbody>
+    {{range $d.Events}}<tr><td class="nowrap small"><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></td><td class="nowrap">{{.Actor}}</td><td><b>{{.Action}}</b>{{if .Detail}} <span class="muted">{{.Detail}}</span>{{end}}</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+{{if $u.IsAdmin}}
+<section class="card u18">
+  <h2>Delete case</h2>
+  <p class="small muted">Permanently removes {{$c.Ref}} and every note, file, lookup, letter and export on it. This can't be undone; export it first if you need a record.</p>
+  <form method="post" action="{{$base}}/delete" class="inline maxw420" data-confirm="Permanently delete {{$c.Ref}}?">{{template "csrf" $u}}
+    <input type="text" name="confirm" placeholder="Type {{$c.Ref}} to confirm" aria-label="Confirm reference" required><button class="btn danger">Delete</button></form>
+</section>
+{{end}}
+{{end}}

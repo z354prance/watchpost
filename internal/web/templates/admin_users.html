@@ -1,0 +1,51 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}
+{{template "adminnav" $d.Admin}}
+<div class="grid main-side">
+  <section class="card flush">
+    <h2>People <span class="tiny">{{len $d.People}}</span></h2>
+    <div class="mt12">
+    <table>
+      <thead><tr><th>Person</th><th>Role</th><th class="hide-sm">Last sign-in</th><th></th></tr></thead>
+      <tbody>
+      {{range $d.People}}
+      <tr>
+        <td><b>{{.Display}}</b>{{if not .Active}} <span class="chip closed">Deactivated</span>{{end}}<div class="small muted">{{.Email}} · @{{.Handle}}</div></td>
+        <td>{{if .Owner}}<span class="chip new plain" title="Listed in OWNER_EMAILS">Owner</span>{{else if eq .Role "admin"}}<span class="chip new plain">Admin</span>{{else}}<span class="chip plain">Investigator</span>{{end}}</td>
+        <td class="hide-sm small muted">{{if .LastSeen}}{{ago .LastSeen}}{{else}}never{{end}}</td>
+        <td>{{if not .Owner}}
+          <form method="post" action="/admin/users/{{.ID}}" class="row-actions">{{template "csrf" $u}}
+            {{if eq .Role "admin"}}<button class="btn sm" name="action" value="make_investigator">Make investigator</button>{{else}}<button class="btn sm" name="action" value="make_admin">Make admin</button>{{end}}
+            {{if .Active}}<button class="btn sm danger" name="action" value="deactivate">Deactivate</button>{{else}}<button class="btn sm" name="action" value="activate">Reactivate</button>{{end}}
+          </form>{{end}}</td>
+      </tr>
+      {{end}}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  <aside class="stack">
+    <section class="card">
+      <h2>Give someone access</h2>
+      <form method="post" action="/admin/users">{{template "csrf" $u}}
+        <div class="field"><label for="email">Work email</label><input id="email" type="email" name="email" required placeholder="name@corporatetools.com"><div class="hint">Use the exact address their company sign-in reports.</div></div>
+        <div class="field"><label for="name">Name (optional)</label><input id="name" type="text" name="name"></div>
+        <div class="field"><label for="role">Role</label><select id="role" name="role"><option value="investigator">Investigator</option><option value="admin">Administrator</option></select></div>
+        <button class="btn primary">Add person</button>
+      </form>
+      <p class="tiny mt10">Changes apply on their next page load; no redeploy needed. Owners come from the <code>OWNER_EMAILS</code> setting and are always administrators.</p>
+    </section>
+    <section class="card">
+      <h2>System</h2>
+      <dl class="kv small">
+        <dt>Sign-in</dt><dd>{{if $d.SSO}}<span class="chip ok">corptools SSO</span>{{else}}<span class="chip bad">Development only</span>{{end}}</dd>
+        <dt>Database</dt><dd><span class="chip ok">Postgres add-on</span></dd>
+        <dt>Cache</dt><dd>{{if $d.Cache}}<span class="chip ok">Dragonfly add-on</span>{{else if $d.CacheConfigured}}<span class="chip waiting">Unreachable, using memory</span>{{else}}<span class="chip plain">In-memory</span>{{end}}</dd>
+        <dt>Team time zone</dt><dd>{{$d.TZ}}</dd>
+        <dt>Cases</dt><dd>{{$d.Stats.Cases}}</dd>
+        <dt>Stored files</dt><dd>{{$d.Stats.Files}} · {{bytes $d.Stats.Bytes}} incl. exports</dd>
+      </dl>
+    </section>
+  </aside>
+</div>
+{{end}}

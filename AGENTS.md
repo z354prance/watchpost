@@ -1,0 +1,20 @@
+# Notes for coding agents
+
+Watchpost ships to the **Vibe Apps Platform** with the standard source-code setup (buildpacks). Keep it that way:
+
+- Bind `0.0.0.0:$PORT`; keep `/healthz` open and fast. Start listening before touching the database.
+- `Procfile` (`web: watchpost`) is the launch process. Do **not** add a Dockerfile or Kubernetes/Flux YAML.
+- All durable data lives in the Postgres add-on (`DATABASE_URL`), files included (bytea). There is no persistent disk.
+- `REDIS_URL` (Dragonfly) is disposable: cache and rate limits only, always with a memory fallback.
+- Configuration comes from the environment, and secrets (`SESSION_SECRET`) come from Vibe's secret store. Never commit them.
+- After changing env vars or secrets in Vibe, push an empty commit; "Deploy now" does not restart an unchanged build.
+- Deploy: `git push vibe HEAD:main` (remote `https://vibe.corporatetools.com/git/watchpost.git`).
+
+Code conventions:
+- Standard library first. The only dependency is `lib/pq`, vendored in `vendor/`. Run `go mod vendor` if you change dependencies.
+- Schema changes are new files in `internal/store/migrations/NNN_name.sql`. Never edit an applied migration.
+- Every state-changing handler sits behind `a.user(...)`, which checks the session and CSRF. Admin-only handlers also go through `a.admin(...)`.
+- Record meaningful changes with `a.event(...)`. Notes, decisions and events are insert-only.
+- No inline `<script>` or `style=""`, because the CSP blocks them. Add classes to `internal/web/static/app.css`.
+- Lookups must stay passive and must report failure as "unavailable", never as a clean result.
+- Run `go vet ./... && go test ./...` before pushing.

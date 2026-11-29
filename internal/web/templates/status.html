@@ -1,0 +1,9 @@
+{{define "content"}}
+<div class="status-page"{{if .Data.Refresh}} data-retry{{end}}>
+  <img src="/static/logo.svg" alt="Watchpost">
+  <h1>{{.Title}}</h1>
+  {{with .Data.Message}}<p>{{.}}</p>{{end}}
+  {{with .Data.HTML}}<p>{{.}}</p>{{end}}
+  <p class="mt18"><a href="/">Go to Watchpost</a></p>
+</div>
+{{end}}

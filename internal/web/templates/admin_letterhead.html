@@ -1,0 +1,23 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}{{$lh := $d.Letterhead}}
+{{template "adminnav" $d.Admin}}
+<div class="grid g2">
+  <form method="post" action="/admin/letterhead" enctype="multipart/form-data" class="card">{{template "csrf" $u}}
+    <h2>Letterhead</h2>
+    <div class="field"><label for="org">Organization name</label><input id="org" type="text" name="org_name" value="{{$lh.OrgName}}"></div>
+    <div class="field"><label for="addr">Address</label><textarea class="minh70" id="addr" name="address">{{$lh.Address}}</textarea></div>
+    <div class="field"><label for="contact">Contact line</label><input id="contact" type="text" name="contact" value="{{$lh.Contact}}" placeholder="abuse@example.com · +1 555 0100"></div>
+    <div class="field"><label for="logo">Logo</label>{{if $lh.HasLogo}}<p><img class="letter-logo" src="/letterhead/logo" alt="Current logo"></p><label class="check small"><input type="checkbox" name="remove_logo"> Remove the current logo</label>{{end}}
+      <input id="logo" type="file" name="logo" accept="image/png,image/jpeg"><div class="hint">PNG or JPEG, up to 768 KiB and 2048×2048.</div></div>
+    <button class="btn primary">Save letterhead</button>
+  </form>
+  <section>
+    <div class="paper">
+      <div class="lh">{{if $lh.HasLogo}}<img src="/letterhead/logo" alt="">{{end}}<div><b>{{if $lh.OrgName}}{{$lh.OrgName}}{{else}}[Organization name]{{end}}</b></div>
+        <div class="small muted pre">{{$lh.Address}}</div><div class="small muted">{{$lh.Contact}}</div></div>
+      <hr><p class="small muted">Preview of the top of each letter PDF.</p>
+    </div>
+    <p class="tiny mt10">Letters already recorded as sent keep the PDF they were sent with.</p>
+  </section>
+</div>
+{{end}}

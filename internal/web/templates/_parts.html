@@ -1,0 +1,55 @@
+{{define "csrf"}}<input type="hidden" name="csrf" value="{{.CSRF}}">{{end}}
+
+{{define "status"}}<span class="chip {{.}}">{{title .}}</span>{{end}}
+
+{{define "casetable"}}
+{{if .}}
+<table>
+  <thead><tr><th>Case</th><th class="hide-sm">Target</th><th>Status</th><th class="hide-sm">Priority</th><th class="hide-sm">Owner</th><th class="hide-sm">Due</th><th class="hide-sm">Updated</th></tr></thead>
+  <tbody>
+  {{range .}}
+  <tr class="click">
+    <td><a class="case-title" href="/cases/{{.Ref}}">{{.Title}}</a><div class="ref">{{.Ref}} · <span class="kind">{{.Kind}}</span>{{range .Tags}} <span class="tag">{{.}}</span>{{end}}</div></td>
+    <td class="hide-sm break mono">{{short .Target 48}}</td>
+    <td>{{template "status" .Status}}</td>
+    <td class="hide-sm"><span class="chip {{.Priority}}">{{title .Priority}}</span></td>
+    <td class="hide-sm">{{if .Assignee}}{{.Assignee}}{{else}}<span class="empty">Unassigned</span>{{end}}</td>
+    <td class="hide-sm nowrap">{{if .DueOn}}{{if overdue .DueOn}}<span class="chip bad plain">{{.DueOn}}</span>{{else}}{{.DueOn}}{{end}}{{else}}<span class="empty">—</span>{{end}}</td>
+    <td class="hide-sm nowrap muted"><time datetime="{{iso .UpdatedAt}}">{{ago .UpdatedAt}}</time></td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{end}}
+{{end}}
+
+{{define "lookupresult"}}
+{{$r := .Result}}
+{{if eq .Kind "dns"}}
+  {{with $r.records}}<dl class="kv">{{range $k, $v := .}}<dt class="mono">{{$k}}</dt><dd class="mono">{{range $v}}{{.}}<br>{{end}}</dd>{{end}}</dl>{{else}}<p class="muted">No records returned.</p>{{end}}
+  {{with $r.errors}}<p class="tiny">Some questions failed: {{range $k, $v := .}}{{$k}} ({{$v}}) {{end}}</p>{{end}}
+{{else if eq .Kind "rdap"}}
+  <dl class="kv">{{range $k, $v := $r.summary}}<dt>{{$k}}</dt><dd class="break">{{$v}}</dd>{{end}}</dl>
+  {{with $r.entities}}<h class="mt10"3>Contacts</h3><ul class="list small">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  <p class="tiny">Source: {{$r.source}}</p>
+{{else if eq .Kind "network"}}
+  {{with $r.mappings}}<table><thead><tr><th>ASN</th><th>Name</th><th>Prefix</th><th>Registry / CC</th><th>Allocated</th></tr></thead><tbody>
+  {{range .}}<tr><td class="mono">AS{{.asn}}</td><td>{{.as_name}}</td><td class="mono">{{.prefix}}</td><td>{{.registry}} / {{.country}}</td><td>{{.allocated}}</td></tr>{{end}}
+  </tbody></table>{{end}}
+  <p class="tiny mt8">{{$r.note}}</p>
+{{else if eq .Kind "reputation"}}
+  <p>{{if $r.listed}}<span class="chip bad">Listed</span>{{else}}<span class="chip ok">Not listed</span>{{end}} on {{$r.source}}</p>
+  <p class="tiny">{{$r.note}} {{$r.controls}}</p>
+{{end}}
+{{with $r.cached}}<p class="tiny">{{.}}</p>{{end}}
+{{end}}
+
+{{define "adminnav"}}
+<div class="head"><div class="grow"><h1>Admin</h1><div class="sub">People, correspondence settings and the activity record.</div></div></div>
+<nav class="tabs">
+  <a href="/admin" class="{{if eq . "users"}}on{{end}}">People</a>
+  <a href="/admin/templates" class="{{if eq . "templates"}}on{{end}}">Letter templates</a>
+  <a href="/admin/letterhead" class="{{if eq . "letterhead"}}on{{end}}">Letterhead</a>
+  <a href="/admin/activity" class="{{if eq . "activity"}}on{{end}}">Activity</a>
+</nav>
+{{end}}

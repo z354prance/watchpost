@@ -1,0 +1,15 @@
+{{define "content"}}
+{{$d := .Data}}
+{{template "adminnav" $d.Admin}}
+<form method="get" action="/admin/activity" class="inline u19"><input type="search" name="q" value="{{$d.Q}}" placeholder="Filter by person, case, action or detail" aria-label="Filter"><button class="btn">Filter</button></form>
+<section class="card flush">
+  <table>
+    <thead><tr><th>When</th><th>Who</th><th>Case</th><th>What</th></tr></thead>
+    <tbody>
+    {{range $d.Events}}<tr><td class="nowrap small"><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></td><td class="nowrap">{{.Actor}}</td><td class="nowrap">{{if .CaseRef}}<a href="/cases/{{.CaseRef}}">{{.CaseRef}}</a>{{else}}<span class="muted">—</span>{{end}}</td><td><b>{{.Action}}</b> <span class="muted">{{.Detail}}</span></td></tr>
+    {{else}}<tr><td colspan="4" class="empty">Nothing recorded.</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+<p class="tiny mt8">Newest 500 entries. Case activity is also kept on each case and in its exports.</p>
+{{end}}

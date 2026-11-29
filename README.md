@@ -1,0 +1,107 @@
+<p align="center"><img src="docs/logo.png" width="96" alt="Watchpost logo"></p>
+
+# Watchpost
+
+Watchpost is the team's abuse-investigation workspace. It is a ground-up rebuild of AbuseDesk for the **Vibe Apps Platform**: one Go service, all data in the Vibe Postgres add-on, an optional Dragonfly cache, and company sign-in through **corptools SSO**. There's no Docker, no worker process and no disk.
+
+## What it does
+
+| Area | Features |
+| --- | --- |
+| **Cases** | Domain, IP, URL, email and complaint cases. Owner, status, priority, due date, tags, linked cases. Edits are protected against conflicting saves. |
+| **Notes** | Append-only investigator notes, `@mentions` (the part of a teammate's email before the `@`), and pinned key findings. |
+| **Evidence** | Uploads up to 50 MiB, stored byte-for-byte in Postgres with SHA-256. Duplicate files trigger a warning. A one-click integrity re-check is available. |
+| **Investigation** | Passive DNS, RDAP (via rdap.org), IP network context (Team Cymru) and IP email reputation (SpamCop, with resolver controls). Includes a URL inspector that never visits the link, and `.eml` / pasted-header analysis covering routing, authentication claims, links with mismatched text, and attachment hashes. |
+| **Team workflow** | My work home, follow-ups, a month calendar, escalations, watched cases and a mention inbox. |
+| **Correspondence** | Admin-managed letter templates and letterhead (with logo), drafts, PDF letters, "record as sent" (locks the letter and keeps its PDF), and a communication log with reply deadlines. |
+| **Exports** | Full case PDF report, complete ZIP (report, `case.json`, originals, sent letters, `SHA256SUMS`), and a selected-content PDF. All exports are kept with their hashes. |
+| **Admin** | Manage people (add, role, deactivate), templates, letterhead, and a searchable activity record. |
+
+Website screenshots and the built-in backup feature from AbuseDesk were left out on purpose. Vibe source-code apps can't run a sandboxed browser, and the Postgres add-on is durable across restarts and redeploys.
+
+## Deploy on Vibe (production)
+
+The app already exists in Vibe as **watchpost** (`https://watchpost.vibe-apps.corporatetools.com`). It uses the standard source-code setup (buildpacks).
+
+1. **Add-ons**: on the app's **Environment** tab, under Add-ons, turn on **Postgres** (required) and **Dragonfly cache** (optional, used for lookup caching and shared rate limits). Then click **Save add-ons**.
+2. **Environment variables** (plain, not secret):
+
+   ```
+   APP_URL=https://watchpost.vibe-apps.corporatetools.com
+   OIDC_ISSUER=https://id.corporatetools.com/auth/realms/corptools
+   OIDC_CLIENT_ID=corptools
+   OIDC_REDIRECT_URI=https://watchpost.vibe-apps.corporatetools.com/auth/callback
+   OWNER_EMAILS=you@corporatetools.com
+   TEAM_TIMEZONE=America/Chicago
+   ```
+
+   `OWNER_EMAILS` is a comma-separated list of people who are always administrators. Use each person's exact work email as SSO reports it.
+3. **Secret**: add `SESSION_SECRET` under **Secrets**. Generate it with:
+
+   ```
+   python3 -c "import secrets; print(secrets.token_urlsafe(48))"
+   ```
+
+   If you set secrets through the API, remember that `PUT /secrets` replaces *all* secrets, so send the full set.
+4. **Push**:
+
+   ```
+   git remote add vibe https://vibe.corporatetools.com/git/watchpost.git
+   git push vibe HEAD:main     # username = corporate username, password = Vibe access token
+   ```
+
+5. **Check**: the Builds tab should show green, then `curl -fsS https://watchpost.vibe-apps.corporatetools.com/healthz` should print `ok`. Open the app, sign in with company SSO, then add teammates under **Admin → People**.
+
+> ⚠️ Changing environment variables or secrets does **not** restart the app, and neither does **Deploy now**. Push an empty commit to pick up the change:
+> `git commit --allow-empty -m "redeploy: settings" && git push vibe HEAD:main`
+>
+> Adding or removing *people* in Admin doesn't need this, because the access list lives in the database.
+
+For staging, use `vibe.staging.corporatetools.com`, the `*.staging.corporatetools.com` app URL, and `OIDC_ISSUER=https://id.staging.corporatetools.com/auth/realms/corptools`.
+
+## Configuration reference
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `PORT` | set by Vibe | Port to listen on (binds `0.0.0.0`). |
+| `DATABASE_URL` | set by Vibe | Postgres add-on connection. The app starts listening immediately and connects in the background with retries. |
+| `REDIS_URL` | optional, set by Vibe | Dragonfly add-on. If it's missing or down, Watchpost falls back to process memory. |
+| `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_REDIRECT_URI` | yes | corptools SSO (OIDC authorization code + PKCE; shared public client, no client secret). |
+| `SESSION_SECRET` | yes (secret) | At least 32 characters. Signs the short-lived sign-in state cookie. |
+| `OWNER_EMAILS` | yes | Always-admin addresses. |
+| `APP_URL` | recommended | Public URL; also makes cookies `Secure`. |
+| `TEAM_TIMEZONE` | optional | IANA zone for dates and due dates (default `UTC`). |
+| `WATCHPOST_DEV_LOGIN` | **local only** | `true` enables a password-less sign-in form, but only when no OIDC settings are present. Never set it on Vibe. |
+
+## Run locally
+
+```
+createdb watchpost
+DATABASE_URL=postgres://localhost/watchpost?sslmode=disable \
+WATCHPOST_DEV_LOGIN=true OWNER_EMAILS=you@corporatetools.com \
+go run .
+```
+
+Then open http://localhost:8080 and sign in with your owner address.
+
+Tests: `go test ./...`. To also exercise a real cache, set `WATCHPOST_TEST_REDIS=redis://localhost:6379/0`.
+
+## How it's built
+
+```
+main.go                     listens on $PORT, starts background DB connect
+internal/web/               handlers, templates, static assets (embedded)
+internal/store/             Postgres connect-with-retry and embedded migrations
+internal/auth/              stdlib OIDC: discovery, PKCE, RS256 ID-token verification
+internal/investigate/       DNS, RDAP, Team Cymru, SpamCop, URL inspector, .eml parser
+internal/pdf/               small dependency-free PDF writer (reports and letters)
+internal/cache/             tiny Redis-protocol client with in-memory fallback
+vendor/                     lib/pq, the only dependency
+```
+
+Security notes:
+- Every request re-checks the session and that the person is still active. Deactivating someone signs them out everywhere.
+- Every form carries a per-session CSRF token. The CSP forbids inline script and styles.
+- Evidence downloads are always served as attachments with a sandbox CSP.
+- Lookups never contact the investigated host. Private and reserved addresses are refused, and failed lookups are shown as *unavailable*, never as clean.
+- Notes, decisions and activity rows are insert-only, and sent letters are locked along with their PDF hash.

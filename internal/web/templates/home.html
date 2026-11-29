@@ -1,0 +1,93 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="head">
+  <div class="grow">
+    <h1>My work</h1>
+    <div class="sub">Everything that needs you, in one place.</div>
+  </div>
+</div>
+
+<div class="stats">
+  <a class="stat" href="/cases?view=mine"><b>{{$d.Stats.Mine}}</b><span>Assigned to me</span></a>
+  <a class="stat" href="/cases?view=active"><b>{{$d.Stats.Open}}</b><span>Open cases</span></a>
+  <a class="stat{{if $d.Stats.Unassigned}} alert{{end}}" href="/cases?view=unassigned"><b>{{$d.Stats.Unassigned}}</b><span>Unassigned</span></a>
+  <a class="stat{{if $d.Stats.Overdue}} alert{{end}}" href="/cases?view=active"><b>{{$d.Stats.Overdue}}</b><span>Past due date</span></a>
+  <a class="stat{{if $d.Stats.Urgent}} alert{{end}}" href="/cases?view=active&priority=urgent"><b>{{$d.Stats.Urgent}}</b><span>Urgent</span></a>
+</div>
+
+<div class="grid main-side">
+  <div class="stack">
+    {{if or $d.Mentions $d.Escalations $d.DueFollowups}}
+    <section class="card">
+      <h2>Needs attention</h2>
+      <ul class="list">
+        {{range $d.Escalations}}
+        <li>
+          <div class="item-head"><span class="chip urgent">Escalation</span><a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b> · {{.CaseTitle}}</a><span class="tiny right">{{ago .CreatedAt}}</span></div>
+          <div class="small muted">{{.RaisedBy}} → {{if .To}}{{.To}}{{else}}administrators{{end}}</div>
+          <div>{{.Reason}}</div>
+        </li>
+        {{end}}
+        {{range $d.Mentions}}
+        <li>
+          <div class="item-head"><span class="chip new">Mention</span><a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b> · {{.CaseTitle}}</a><span class="tiny right">{{ago .CreatedAt}}</span></div>
+          <div class="small muted">{{.Author}} wrote:</div>
+          <div class="body pre">{{short .Body 280}}</div>
+        </li>
+        {{end}}
+        {{range $d.DueFollowups}}
+        <li>
+          <div class="item-head">
+            {{if overdue .DueOn}}<span class="chip bad">Overdue</span>{{else if dueToday .DueOn}}<span class="chip waiting">Today</span>{{else}}<span class="chip plain">{{.DueOn}}</span>{{end}}
+            <a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b> · {{.CaseTitle}}</a>
+            <form class="right" method="post" action="/cases/{{.CaseRef}}/followups/{{.ID}}/done">{{template "csrf" $.User}}<input type="hidden" name="return" value="/"><button class="btn sm">Done</button></form>
+          </div>
+          <div>{{.Title}} <span class="tiny">due {{.DueOn}}</span></div>
+        </li>
+        {{end}}
+      </ul>
+      {{if $d.Mentions}}<form class="mt12" method="post" action="/mentions/read">{{template "csrf" $.User}}<button class="linkbtn small">Mark all mentions read</button></form>{{end}}
+    </section>
+    {{end}}
+
+    <section class="card flush">
+      <h2>My cases <a class="right small" href="/cases?view=mine">View all</a></h2>
+      <div class="mt12">
+      {{if $d.MyCases}}{{template "casetable" $d.MyCases}}{{else}}<p class="empty u1">Nothing assigned to you. Take an unassigned case to get started.</p>{{end}}
+      </div>
+    </section>
+  </div>
+
+  <aside class="stack">
+    <section class="card">
+      <h2>Unassigned <a class="right small" href="/cases?view=unassigned">All</a></h2>
+      {{if $d.Unassigned}}
+      <ul class="list">
+        {{range $d.Unassigned}}
+        <li>
+          <div class="item-head"><a class="case-title" href="/cases/{{.Ref}}">{{.Title}}</a></div>
+          <div class="item-head small"><span class="ref">{{.Ref}}</span><span class="chip {{.Priority}}">{{title .Priority}}</span><span class="tiny">{{ago .CreatedAt}}</span>
+            <form class="right" method="post" action="/cases/{{.Ref}}/claim">{{template "csrf" $.User}}<input type="hidden" name="return" value="/"><button class="btn sm">Take it</button></form></div>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}<p class="empty">Every open case has an owner.</p>{{end}}
+    </section>
+
+    <section class="card">
+      <h2>Watched cases</h2>
+      {{if $d.Watch}}
+      <ul class="list">
+        {{range $d.Watch}}
+        <li class="small">
+          <div><a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b></a> · {{.Actor}} {{.Action}}</div>
+          {{if .Detail}}<div class="muted">{{short .Detail 120}}</div>{{end}}
+          <div class="tiny"><time datetime="{{iso .At}}">{{ago .At}}</time></div>
+        </li>
+        {{end}}
+      </ul>
+      {{else}}<p class="empty">No recent activity from others on cases you watch.</p>{{end}}
+    </section>
+  </aside>
+</div>
+{{end}}

@@ -1,0 +1,12 @@
+{{define "content"}}
+<div class="status-page u6">
+  <div class="u7"><img src="/static/logo.svg" alt=""><h1>Development sign-in</h1>
+  <p>Company SSO isn't configured, and <code>WATCHPOST_DEV_LOGIN=true</code> is set. Never use this setting on Vibe.</p></div>
+  <form method="post" action="/auth/dev" class="card mt18">
+    <input type="hidden" name="next" value="{{.Data.Next}}">
+    <div class="field"><label for="email">Email</label><input id="email" name="email" type="email" required autofocus></div>
+    <div class="field"><label for="name">Display name (optional)</label><input id="name" name="name" type="text"></div>
+    <button class="btn primary" type="submit">Sign in</button>
+  </form>
+</div>
+{{end}}

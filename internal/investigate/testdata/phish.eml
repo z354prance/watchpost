@@ -1,0 +1,28 @@
+Return-Path: <bounce@mailer-bad.example>
+Received: from mail.mailer-bad.example (mail.mailer-bad.example [198.51.100.23])
+	by mx.corporatetools.com with ESMTPS id abc123; Thu, 26 Nov 2026 14:02:11 +0000
+Received: from [8.8.4.4] (unknown [8.8.4.4]) by mail.mailer-bad.example; Thu, 26 Nov 2026 14:02:09 +0000
+Authentication-Results: mx.corporatetools.com; spf=fail smtp.mailfrom=mailer-bad.example; dkim=none; dmarc=fail header.from=corporatetools-support.com
+From: "Corporate Tools Support" <support@corporatetools-support.com>
+Reply-To: help@collect-creds.example
+To: jerry.brewer@corporatetools.com
+Subject: =?UTF-8?B?QWN0aW9uIHJlcXVpcmVkOiB2ZXJpZnkgeW91ciBhY2NvdW50?=
+Date: Thu, 26 Nov 2026 14:02:08 +0000
+Message-ID: <x1y2z3@mailer-bad.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="b1"
+
+--b1
+Content-Type: text/html; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+<p>Please <a href=3D"https://corporatetools-support.com.login-verify.example/s=
+ession?u=3Djerry&next=3Dhttps://evil.example/x">www.corporatetools.com</a> to=
+ keep access.</p>
+--b1
+Content-Type: application/pdf; name="invoice.pdf"
+Content-Disposition: attachment; filename="invoice.pdf"
+Content-Transfer-Encoding: base64
+
+JVBERi0xLjQKJcfsj6IKMSAwIG9iago8PD4+CmVuZG9iagp0cmFpbGVyCjw8Pj4KJSVFT0YK
+--b1--

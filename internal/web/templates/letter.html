@@ -1,0 +1,54 @@
+{{define "content"}}
+{{$d := .Data}}{{$c := $d.Case}}{{$l := $d.Letter}}{{$lh := $d.Letterhead}}{{$u := .User}}{{$base := printf "/cases/%s/letters/%d" $c.Ref $l.ID}}
+<div class="crumbs"><a href="/cases/{{$c.Ref}}?tab=correspondence">← {{$c.Ref}} correspondence</a></div>
+<div class="head">
+  <div class="grow"><h1>{{if eq $l.Status "sent"}}Sent letter{{else}}Draft letter{{end}} {{if eq $l.Status "sent"}}<span class="chip done">Sent</span>{{else}}<span class="chip new">Draft</span>{{end}}</h1>
+  <div class="sub">{{$c.Ref}} · {{$c.Title}}</div></div>
+  <div class="row-actions">
+    <a class="btn" href="{{$base}}/pdf" target="_blank" rel="noopener">{{if eq $l.Status "sent"}}Open sent PDF{{else}}Preview PDF{{end}}</a>
+  </div>
+</div>
+<div class="grid main-side">
+  <div class="stack">
+  {{if eq $l.Status "draft"}}
+    <form method="post" action="{{$base}}" class="card" data-guard>{{template "csrf" $u}}
+      {{if $d.Prompts}}<p class="notice mb14">This draft still contains [bracketed prompts]. Replace them before sending.</p>{{end}}
+      <div class="field"><label for="recipient">Recipient</label><input id="recipient" name="recipient" type="text" value="{{$l.Recipient}}"></div>
+      <div class="field"><label for="subject">Subject</label><input id="subject" name="subject" type="text" value="{{$l.Subject}}"></div>
+      <div class="field"><label for="body">Letter</label><textarea id="body" name="body" class="tall">{{$l.Body}}</textarea></div>
+      <div class="row-actions"><button class="btn primary">Save draft</button>
+        <button class="btn" type="button" data-copy="#subject">Copy subject</button><button class="btn" type="button" data-copy="#body">Copy text</button></div>
+      <p class="tiny mt8">Copy the text into your mail client to send it. Watchpost doesn't send email; it keeps the record.</p>
+    </form>
+  {{else}}
+    <div class="paper">
+      <div class="lh">{{if $lh.HasLogo}}<img src="/letterhead/logo" alt="">{{end}}<div><b>{{$lh.OrgName}}</b></div><div class="small muted pre">{{$lh.Address}}</div></div>
+      <hr>
+      <p class="small muted">To: {{$l.Recipient}} · Reference {{$c.Ref}} · {{time $l.SentAt}}</p>
+      <p><b>{{$l.Subject}}</b></p>
+      <div class="body">{{$l.Body}}</div>
+    </div>
+    <p class="tiny">PDF SHA-256 <span class="mono">{{$l.PDFSHA}}</span> · recorded as sent by {{$l.SentBy}}</p>
+  {{end}}
+  </div>
+  <aside class="stack">
+    {{if eq $l.Status "draft"}}
+    <section class="card">
+      <h2>Record as sent</h2>
+      <p class="small muted">After you send the saved text, record it here. The letter is locked, its PDF is kept with the case and it is added to the communication log.</p>
+      <form class="mt10" method="post" action="{{$base}}/sent">{{template "csrf" $u}}
+        <div class="field"><label for="ch">Sent by</label><select id="ch" name="channel">{{range $d.Channels}}<option>{{.}}</option>{{end}}</select></div>
+        <div class="field"><label for="rd">Reply expected by (optional)</label><input id="rd" type="date" name="response_due"></div>
+        <label class="check small"><input type="checkbox" name="confirm"> I sent the saved version of this letter</label>
+        <button class="btn primary mt10">Record as sent</button>
+      </form>
+    </section>
+    <section class="card">
+      <h2>Fields</h2>
+      <p class="small muted">Templates fill these when a draft is created: <code>{{"{{case.ref}}"}}</code> <code>{{"{{case.target}}"}}</code> <code>{{"{{case.title}}"}}</code> <code>{{"{{recipient}}"}}</code> <code>{{"{{investigator.name}}"}}</code> <code>{{"{{org.name}}"}}</code> <code>{{"{{today}}"}}</code></p>
+      <form class="mt12" method="post" action="{{$base}}/delete" data-confirm="Discard this draft?">{{template "csrf" $u}}<button class="btn danger sm">Discard draft</button></form>
+    </section>
+    {{end}}
+  </aside>
+</div>
+{{end}}

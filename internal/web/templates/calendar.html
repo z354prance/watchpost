@@ -1,0 +1,29 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="head">
+  <div class="grow"><h1>{{$d.Month}}</h1><div class="sub">Follow-ups and case due dates{{if eq $d.Who "mine"}} for you{{else}} for everyone{{end}}.</div></div>
+  <div class="row-actions">
+    <div class="pills u2"><a href="/calendar?m={{$d.Cur}}&who=mine" class="{{if eq $d.Who "mine"}}on{{end}}">Mine</a><a href="/calendar?m={{$d.Cur}}&who=all" class="{{if eq $d.Who "all"}}on{{end}}">Everyone</a></div>
+    <a class="btn" href="/calendar?m={{$d.Prev}}&who={{$d.Who}}">←</a><a class="btn" href="/calendar?m={{$d.This}}&who={{$d.Who}}">Today</a><a class="btn" href="/calendar?m={{$d.Next}}&who={{$d.Who}}">→</a>
+  </div>
+</div>
+{{if $d.Overdue}}
+<section class="card u3">
+  <h2>Overdue follow-ups</h2>
+  <ul class="list small">{{range $d.Overdue}}<li><div class="item-head"><span class="chip bad">{{.DueOn}}</span><a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b></a> {{.Title}}<span class="tiny right">{{.Assignee}}</span></div></li>{{end}}</ul>
+</section>
+{{end}}
+<section class="card flush">
+<table class="cal">
+  <thead><tr><th>Sun</th><th>Mon</th><th>Tue</th><th>Wed</th><th>Thu</th><th>Fri</th><th>Sat</th></tr></thead>
+  <tbody>
+  {{range $d.Weeks}}<tr>{{range .}}
+    <td class="{{if not .InMonth}}out{{end}}{{if .Today}} today{{end}}"><div class="d">{{.Day}}</div>
+      {{range .Followups}}<a class="ev" href="/cases/{{.CaseRef}}" title="{{.CaseRef}} · {{.Title}}{{if .Assignee}} · {{.Assignee}}{{end}}">{{.CaseRef}} {{.Title}}</a>{{end}}
+      {{range .Deadlines}}<a class="ev due" href="/cases/{{.Ref}}" title="Case due: {{.Title}}">Due: {{.Ref}} {{.Title}}</a>{{end}}
+    </td>{{end}}</tr>{{end}}
+  </tbody>
+</table>
+</section>
+<p class="tiny mt10"><span class="chip new plain">Follow-up</span> <span class="chip high plain">Case due date</span> · Closed cases and completed follow-ups are hidden.</p>
+{{end}}

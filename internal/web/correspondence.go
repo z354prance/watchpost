@@ -1,0 +1,438 @@
+package web
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"fmt"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
+	"io"
+	"mime"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/z354prance/watchpost/internal/pdf"
+)
+
+var channels = []string{"email", "web form", "phone", "letter", "chat", "other"}
+
+func (a *App) communications(ctx context.Context, caseID int64) []Communication {
+	rows, err := a.db().QueryContext(ctx, `SELECT m.id, m.direction, m.channel, m.counterparty, m.subject, m.body, m.occurred_at,
+		COALESCE(m.response_due::text,''), m.responded_at, COALESCE(m.letter_id,0), `+who("u")+`
+		FROM communications m LEFT JOIN users u ON u.id=m.recorded_by WHERE m.case_id=$1 ORDER BY m.occurred_at DESC`, caseID)
+	if err != nil {
+		a.log.Print(err)
+		return nil
+	}
+	defer rows.Close()
+	var out []Communication
+	for rows.Next() {
+		var m Communication
+		var resp sql.NullTime
+		rows.Scan(&m.ID, &m.Direction, &m.Channel, &m.Counterparty, &m.Subject, &m.Body, &m.OccurredAt, &m.ResponseDue, &resp, &m.LetterID, &m.By)
+		m.RespondedAt = nullTime(resp)
+		out = append(out, m)
+	}
+	return out
+}
+
+func (a *App) parseWhen(s string) time.Time {
+	if t, err := time.ParseInLocation("2006-01-02T15:04", s, a.tz); err == nil {
+		return t
+	}
+	return time.Now()
+}
+
+func (a *App) communicationCreate(w http.ResponseWriter, r *http.Request, u *User) {
+	c := a.caseFor(w, r, u)
+	if c == nil {
+		return
+	}
+	dir := r.FormValue("direction")
+	ch := r.FormValue("channel")
+	if (dir != "inbound" && dir != "outbound") || !oneOf(ch, channels) {
+		flashErr(w, "Choose a direction and channel.")
+		http.Redirect(w, r, caseURL(c, "correspondence"), http.StatusSeeOther)
+		return
+	}
+	var due any
+	if d := r.FormValue("response_due"); d != "" {
+		if _, err := time.Parse("2006-01-02", d); err == nil && dir == "outbound" {
+			due = d
+		}
+	}
+	who := clip(r.FormValue("counterparty"), 300)
+	subject := clip(r.FormValue("subject"), 300)
+	a.db().ExecContext(r.Context(), `INSERT INTO communications (case_id, direction, channel, counterparty, subject, body, occurred_at, response_due, recorded_by)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, c.ID, dir, ch, who, subject, clip(r.FormValue("body"), 50000), a.parseWhen(r.FormValue("occurred_at")), due, u.ID)
+	verb := map[string]string{"inbound": "received from", "outbound": "sent to"}[dir]
+	a.event(r.Context(), c.ID, u.ID, "communication", fmt.Sprintf("%s %s %s: %s", ch, verb, who, subject))
+	if due != nil {
+		a.db().ExecContext(r.Context(), `INSERT INTO followups (case_id, title, due_on, created_by) VALUES ($1,$2,$3,$4)`,
+			c.ID, "Expect a reply from "+fallback(who, "the recipient")+" ("+fallback(subject, ch)+")", due, u.ID)
+	}
+	flash(w, "Communication recorded.")
+	http.Redirect(w, r, caseURL(c, "correspondence"), http.StatusSeeOther)
+}
+
+func fallback(s, d string) string {
+	if strings.TrimSpace(s) == "" {
+		return d
+	}
+	return s
+}
+
+func (a *App) communicationResponded(w http.ResponseWriter, r *http.Request, u *User) {
+	c := a.caseFor(w, r, u)
+	if c == nil {
+		return
+	}
+	var who string
+	err := a.db().QueryRowContext(r.Context(), `UPDATE communications SET responded_at=now() WHERE id=$1 AND case_id=$2 AND responded_at IS NULL RETURNING counterparty`,
+		formID(r.PathValue("id")), c.ID).Scan(&who)
+	if err == nil {
+		a.event(r.Context(), c.ID, u.ID, "reply received", fallback(who, "recipient")+" replied")
+	}
+	http.Redirect(w, r, caseURL(c, "correspondence"), http.StatusSeeOther)
+}
+
+func (a *App) templates(ctx context.Context, activeOnly bool) []Template {
+	q := `SELECT t.id, t.name, t.subject, t.body, t.active, t.updated_at, COALESCE(` + who("u") + `,'Watchpost') FROM letter_templates t LEFT JOIN users u ON u.id=t.updated_by`
+	if activeOnly {
+		q += ` WHERE t.active`
+	}
+	rows, err := a.db().QueryContext(ctx, q+` ORDER BY t.active DESC, t.name`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []Template
+	for rows.Next() {
+		var t Template
+		rows.Scan(&t.ID, &t.Name, &t.Subject, &t.Body, &t.Active, &t.UpdatedAt, &t.By)
+		out = append(out, t)
+	}
+	return out
+}
+
+func (a *App) letterhead(ctx context.Context) Letterhead {
+	var l Letterhead
+	a.db().QueryRowContext(ctx, `SELECT org_name, address, contact, COALESCE(logo, ''::bytea), logo_type FROM letterhead WHERE id=1`).
+		Scan(&l.OrgName, &l.Address, &l.Contact, &l.Logo, &l.LogoType)
+	l.HasLogo = len(l.Logo) > 0
+	return l
+}
+
+// fill replaces the allowlisted {{fields}}; anything else is left as typed.
+func (a *App) fill(text string, c *Case, u *User, lh Letterhead, recipient string) string {
+	return strings.NewReplacer(
+		"{{case.ref}}", c.Ref, "{{case.title}}", c.Title, "{{case.target}}", c.Target, "{{case.kind}}", c.Kind,
+		"{{org.name}}", fallback(lh.OrgName, "[organization name]"), "{{investigator.name}}", u.Display(),
+		"{{investigator.email}}", u.Email, "{{today}}", time.Now().In(a.tz).Format("January 2, 2006"),
+		"{{recipient}}", fallback(recipient, "[recipient]"),
+	).Replace(text)
+}
+
+func (a *App) letters(ctx context.Context, caseID int64) []Letter {
+	rows, err := a.db().QueryContext(ctx, `SELECT l.id, l.case_id, COALESCE(l.template_id,0), l.recipient, l.subject, l.body, l.status, l.pdf_sha256,
+		l.pdf IS NOT NULL, `+who("u")+`, l.created_at, l.updated_at, l.sent_at, COALESCE(`+who("s")+`,'')
+		FROM letters l LEFT JOIN users u ON u.id=l.created_by LEFT JOIN users s ON s.id=l.sent_by WHERE l.case_id=$1 ORDER BY l.created_at DESC`, caseID)
+	if err != nil {
+		a.log.Print(err)
+		return nil
+	}
+	defer rows.Close()
+	var out []Letter
+	for rows.Next() {
+		var l Letter
+		var sent sql.NullTime
+		rows.Scan(&l.ID, &l.CaseID, &l.TemplateID, &l.Recipient, &l.Subject, &l.Body, &l.Status, &l.PDFSHA, &l.HasPDF, &l.By, &l.CreatedAt, &l.UpdatedAt, &sent, &l.SentBy)
+		l.SentAt = nullTime(sent)
+		out = append(out, l)
+	}
+	return out
+}
+
+func (a *App) letterFor(w http.ResponseWriter, r *http.Request, c *Case) *Letter {
+	for _, l := range a.letters(r.Context(), c.ID) {
+		if fmt.Sprint(l.ID) == r.PathValue("id") {
+			return &l
+		}
+	}
+	a.fail(w, errNotFound)
+	return nil
+}
+
+func (a *App) letterCreate(w http.ResponseWriter, r *http.Request, u *User) {
+	c := a.caseFor(w, r, u)
+	if c == nil {
+		return
+	}
+	lh := a.letterhead(r.Context())
+	recipient := clip(r.FormValue("recipient"), 300)
+	subject, body := "Re: "+c.Ref, "Hello "+fallback(recipient, "[recipient]")+",\n\n\n\nRegards,\n"+u.Display()+"\n"+lh.OrgName
+	var tid any
+	if id := formID(r.FormValue("template")); id > 0 {
+		for _, t := range a.templates(r.Context(), true) {
+			if t.ID == id {
+				subject, body, tid = t.Subject, t.Body, id
+			}
+		}
+	}
+	var id int64
+	err := a.db().QueryRowContext(r.Context(), `INSERT INTO letters (case_id, template_id, recipient, subject, body, created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id`,
+		c.ID, tid, recipient, a.fill(subject, c, u, lh, recipient), a.fill(body, c, u, lh, recipient), u.ID).Scan(&id)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.event(r.Context(), c.ID, u.ID, "letter drafted", "to "+fallback(recipient, "(no recipient yet)"))
+	http.Redirect(w, r, fmt.Sprintf("/cases/%s/letters/%d", c.Ref, id), http.StatusSeeOther)
+}
+
+func (a *App) letterView(w http.ResponseWriter, r *http.Request, u *User) {
+	c := a.caseFor(w, r, u)
+	if c == nil {
+		return
+	}
+	l := a.letterFor(w, r, c)
+	if l == nil {
+		return
+	}
+	lh := a.letterhead(r.Context())
+	a.render(w, r, u, "letter", "Letter · "+c.Ref, map[string]any{"Section": "cases", "Case": c, "Letter": l, "Letterhead": lh,
+		"Channels": channels, "Prompts": strings.Contains(l.Body+l.Subject, "[")})
+}
+
+func (a *App) letterSave(w http.ResponseWriter, r *http.Request, u *User) {
+	c := a.caseFor(w, r, u)
+	if c == nil {
+		return
+	}
+	l := a.letterFor(w, r, c)
+	if l == nil {
+		return
+	}
+	if l.Status != "draft" {
+		flashErr(w, "This letter was recorded as sent and can no longer be edited.")
+	} else {
+		a.db().ExecContext(r.Context(), `UPDATE letters SET recipient=$1, subject=$2, body=$3, updated_at=now() WHERE id=$4 AND status='draft'`,
+			clip(r.FormValue("recipient"), 300), clip(r.FormValue("subject"), 300), clip(r.FormValue("body"), 30000), l.ID)
+		flash(w, "Draft saved.")
+	}
+	http.Redirect(w, r, fmt.Sprintf("/cases/%s/letters/%d", c.Ref, l.ID), http.StatusSeeOther)
+}
+
+func (a *App) renderLetter(ctx context.Context, c *Case, l *Letter, sentAt time.Time) []byte {
+	lh := a.letterhead(ctx)
+	d := pdf.New(fallback(lh.OrgName, "Watchpost") + " · " + c.Ref)
+	logoHasName := false
+	if lh.HasLogo {
+		logoHasName = d.Logo(lh.Logo, 200, 48)
+	}
+	if lh.OrgName != "" && !logoHasName {
+		d.Indented(lh.OrgName, pdf.Style{Size: 14, Bold: true}, 0)
+	} else if lh.OrgName != "" {
+		d.Indented(lh.OrgName, pdf.Style{Size: 11, Bold: true}, 0)
+	}
+	if lh.Address != "" {
+		d.Small(lh.Address)
+	}
+	if lh.Contact != "" {
+		d.Small(lh.Contact)
+	}
+	d.Rule()
+	d.Text(sentAt.In(a.tz).Format("January 2, 2006"))
+	d.Space(6)
+	if l.Recipient != "" {
+		d.Text("To: " + l.Recipient)
+	}
+	d.Text("Reference: " + c.Ref)
+	d.Space(6)
+	d.Bold(l.Subject)
+	d.Space(8)
+	d.Text(l.Body)
+	return d.Bytes()
+}
+
+func (a *App) letterPDF(w http.ResponseWriter, r *http.Request, u *User) {
+	c := a.caseFor(w, r, u)
+	if c == nil {
+		return
+	}
+	l := a.letterFor(w, r, c)
+	if l == nil {
+		return
+	}
+	var data []byte
+	name := fmt.Sprintf("%s-letter-%d.pdf", c.Ref, l.ID)
+	if l.Status == "sent" {
+		// The exact PDF recorded when the letter was sent.
+		a.db().QueryRowContext(r.Context(), `SELECT pdf FROM letters WHERE id=$1`, l.ID).Scan(&data)
+	} else {
+		data = a.renderLetter(r.Context(), c, l, time.Now())
+		name = fmt.Sprintf("%s-letter-%d-DRAFT.pdf", c.Ref, l.ID)
+	}
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("inline", map[string]string{"filename": name}))
+	w.Header().Set("Cache-Control", "private, no-store")
+	w.Write(data)
+}
+
+func (a *App) letterSent(w http.ResponseWriter, r *http.Request, u *User) {
+	c := a.caseFor(w, r, u)
+	if c == nil {
+		return
+	}
+	l := a.letterFor(w, r, c)
+	if l == nil {
+		return
+	}
+	dest := fmt.Sprintf("/cases/%s/letters/%d", c.Ref, l.ID)
+	if l.Status != "draft" {
+		http.Redirect(w, r, dest, http.StatusSeeOther)
+		return
+	}
+	if r.FormValue("confirm") != "on" {
+		flashErr(w, "Tick the box to confirm you sent this exact saved text.")
+		http.Redirect(w, r, dest, http.StatusSeeOther)
+		return
+	}
+	ch := r.FormValue("channel")
+	if !oneOf(ch, channels) {
+		ch = "email"
+	}
+	now := time.Now()
+	data := a.renderLetter(r.Context(), c, l, now)
+	sum := sha256.Sum256(data)
+	tx, err := a.db().BeginTx(r.Context(), nil)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE letters SET status='sent', pdf=$1, pdf_sha256=$2, sent_at=$3, sent_by=$4 WHERE id=$5 AND status='draft'`,
+		data, hex.EncodeToString(sum[:]), now, u.ID, l.ID)
+	if n, _ := res.RowsAffected(); err != nil || n == 0 {
+		http.Redirect(w, r, dest, http.StatusSeeOther)
+		return
+	}
+	var due any
+	if d := r.FormValue("response_due"); d != "" {
+		if _, err := time.Parse("2006-01-02", d); err == nil {
+			due = d
+		}
+	}
+	tx.Exec(`INSERT INTO communications (case_id, direction, channel, counterparty, subject, body, occurred_at, response_due, letter_id, recorded_by)
+		VALUES ($1,'outbound',$2,$3,$4,$5,$6,$7,$8,$9)`, c.ID, ch, l.Recipient, l.Subject, l.Body, now, due, l.ID, u.ID)
+	if due != nil {
+		tx.Exec(`INSERT INTO followups (case_id, title, due_on, created_by) VALUES ($1,$2,$3,$4)`, c.ID, "Expect a reply to “"+clip(l.Subject, 120)+"”", due, u.ID)
+	}
+	if err := tx.Commit(); err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.event(r.Context(), c.ID, u.ID, "letter sent", fmt.Sprintf("by %s to %s: %s (PDF SHA-256 %s)", ch, fallback(l.Recipient, "recipient"), l.Subject, hex.EncodeToString(sum[:])))
+	flash(w, "Recorded as sent. The letter is now locked and its PDF is kept with the case.")
+	http.Redirect(w, r, caseURL(c, "correspondence"), http.StatusSeeOther)
+}
+
+func (a *App) letterDelete(w http.ResponseWriter, r *http.Request, u *User) {
+	c := a.caseFor(w, r, u)
+	if c == nil {
+		return
+	}
+	res, _ := a.db().ExecContext(r.Context(), `DELETE FROM letters WHERE id=$1 AND case_id=$2 AND status='draft'`, formID(r.PathValue("id")), c.ID)
+	if n, _ := res.RowsAffected(); n > 0 {
+		a.event(r.Context(), c.ID, u.ID, "draft letter discarded", "")
+		flash(w, "Draft discarded.")
+	}
+	http.Redirect(w, r, caseURL(c, "correspondence"), http.StatusSeeOther)
+}
+
+func (a *App) letterheadLogo(w http.ResponseWriter, r *http.Request, u *User) {
+	lh := a.letterhead(r.Context())
+	if !lh.HasLogo {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", lh.LogoType)
+	w.Header().Set("Cache-Control", "private, max-age=60")
+	w.Write(lh.Logo)
+}
+
+func (a *App) adminLetterhead(w http.ResponseWriter, r *http.Request, u *User) {
+	a.render(w, r, u, "admin_letterhead", "Letterhead", map[string]any{"Section": "admin", "Admin": "letterhead", "Letterhead": a.letterhead(r.Context())})
+}
+
+func (a *App) adminLetterheadSave(w http.ResponseWriter, r *http.Request, u *User) {
+	ctx := r.Context()
+	if r.FormValue("remove_logo") == "on" {
+		a.db().ExecContext(ctx, `UPDATE letterhead SET logo=NULL, logo_type='' WHERE id=1`)
+	}
+	if r.MultipartForm != nil && len(r.MultipartForm.File["logo"]) > 0 {
+		f, _, err := r.FormFile("logo")
+		if err == nil {
+			defer f.Close()
+			data, _ := io.ReadAll(io.LimitReader(f, 768<<10+1))
+			cfg, format, err := image.DecodeConfig(bytes.NewReader(data))
+			switch {
+			case len(data) > 768<<10:
+				flashErr(w, "Logos are limited to 768 KiB.")
+			case err != nil || (format != "png" && format != "jpeg"):
+				flashErr(w, "The logo must be a PNG or JPEG image.")
+			case cfg.Width > 2048 || cfg.Height > 2048:
+				flashErr(w, "The logo must be at most 2048×2048 pixels.")
+			default:
+				a.db().ExecContext(ctx, `UPDATE letterhead SET logo=$1, logo_type=$2 WHERE id=1`, data, "image/"+format)
+			}
+			if err != nil || len(data) > 768<<10 || (format != "png" && format != "jpeg") || cfg.Width > 2048 || cfg.Height > 2048 {
+				http.Redirect(w, r, "/admin/letterhead", http.StatusSeeOther)
+				return
+			}
+		}
+	}
+	a.db().ExecContext(ctx, `UPDATE letterhead SET org_name=$1, address=$2, contact=$3, updated_by=$4, updated_at=now() WHERE id=1`,
+		clip(r.FormValue("org_name"), 200), clip(r.FormValue("address"), 1000), clip(r.FormValue("contact"), 500), u.ID)
+	a.event(ctx, 0, u.ID, "letterhead updated", clip(r.FormValue("org_name"), 200))
+	flash(w, "Letterhead saved. Letters already sent keep the PDF they were sent with.")
+	http.Redirect(w, r, "/admin/letterhead", http.StatusSeeOther)
+}
+
+func (a *App) adminTemplates(w http.ResponseWriter, r *http.Request, u *User) {
+	data := map[string]any{"Section": "admin", "Admin": "templates", "Templates": a.templates(r.Context(), false)}
+	if id := formID(r.URL.Query().Get("edit")); id > 0 {
+		for _, t := range data["Templates"].([]Template) {
+			if t.ID == id {
+				data["Edit"] = t
+			}
+		}
+	} else if r.URL.Query().Get("edit") == "new" {
+		data["Edit"] = Template{Active: true}
+	}
+	a.render(w, r, u, "admin_templates", "Letter templates", data)
+}
+
+func (a *App) adminTemplateSave(w http.ResponseWriter, r *http.Request, u *User) {
+	name, subject, body := clip(r.FormValue("name"), 120), clip(r.FormValue("subject"), 300), clip(r.FormValue("body"), 30000)
+	active := r.FormValue("active") == "on"
+	id := formID(r.FormValue("id"))
+	if name == "" || subject == "" || body == "" {
+		flashErr(w, "A template needs a name, subject and body.")
+		http.Redirect(w, r, "/admin/templates", http.StatusSeeOther)
+		return
+	}
+	if id > 0 {
+		a.db().ExecContext(r.Context(), `UPDATE letter_templates SET name=$1, subject=$2, body=$3, active=$4, updated_by=$5, updated_at=now() WHERE id=$6`, name, subject, body, active, u.ID, id)
+	} else {
+		a.db().ExecContext(r.Context(), `INSERT INTO letter_templates (name, subject, body, active, updated_by) VALUES ($1,$2,$3,$4,$5)`, name, subject, body, active, u.ID)
+	}
+	a.event(r.Context(), 0, u.ID, "template saved", name)
+	flash(w, "Template saved. Existing letters are not changed.")
+	http.Redirect(w, r, "/admin/templates", http.StatusSeeOther)
+}

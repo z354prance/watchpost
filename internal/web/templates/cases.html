@@ -1,0 +1,29 @@
+{{define "content"}}
+{{$d := .Data}}{{$q := $d.Q}}
+<div class="head">
+  <div class="grow"><h1>Cases</h1><div class="sub">{{len $d.Cases}} shown{{if eq (len $d.Cases) 300}} (first 300, narrow the filters){{end}}</div></div>
+  <a class="btn primary" href="/cases/new">New case</a>
+</div>
+<div class="pills">
+  <a href="/cases?view=active" class="{{if eq $d.View "active"}}on{{end}}">Active</a>
+  <a href="/cases?view=mine" class="{{if eq $d.View "mine"}}on{{end}}">Mine</a>
+  <a href="/cases?view=unassigned" class="{{if eq $d.View "unassigned"}}on{{end}}">Unassigned</a>
+  <a href="/cases?view=watching" class="{{if eq $d.View "watching"}}on{{end}}">Watching</a>
+  <a href="/cases?view=closed" class="{{if eq $d.View "closed"}}on{{end}}">Closed</a>
+  <a href="/cases?view=all" class="{{if eq $d.View "all"}}on{{end}}">All</a>
+</div>
+<form class="card u4" method="get" action="/cases">
+  <input type="hidden" name="view" value="{{$d.View}}">
+  <div class="fields u5">
+    <div><label for="q">Search</label><input id="q" type="search" name="q" value="{{$q.Get "q"}}" placeholder="Title, target, note text, file name or SHA-256"></div>
+    <div><label for="kind">Type</label><select id="kind" name="kind"><option value="">Any</option>{{range $d.Kinds}}<option value="{{.}}"{{if eq ($q.Get "kind") .}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
+    <div><label for="status">Status</label><select id="status" name="status"><option value="">Any</option>{{range $d.Statuses}}<option value="{{.}}"{{if eq ($q.Get "status") .}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
+    <div><label for="priority">Priority</label><select id="priority" name="priority"><option value="">Any</option>{{range $d.Priorities}}<option value="{{.}}"{{if eq ($q.Get "priority") .}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
+    <div><label for="tag">Tag</label><input id="tag" type="text" name="tag" value="{{$q.Get "tag"}}"></div>
+    <div><button class="btn" type="submit">Filter</button></div>
+  </div>
+</form>
+<section class="card flush">
+  {{if $d.Cases}}{{template "casetable" $d.Cases}}{{else}}<p class="empty p24">No cases match.</p>{{end}}
+</section>
+{{end}}

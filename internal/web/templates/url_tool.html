@@ -1,0 +1,33 @@
+{{define "content"}}
+{{$d := .Data}}{{$r := $d.Result}}
+<div class="head"><div class="grow"><h1>URL inspector</h1><div class="sub">Read a suspicious link without visiting it. Nothing is fetched and nothing is saved.</div></div></div>
+<div class="grid main-side">
+  <div class="stack">
+    <form method="post" action="/tools/url" class="card">{{template "csrf" .User}}
+      <div class="field"><label for="url">URL</label><textarea id="url" name="url" class="mono minh70" placeholder="https://…" required>{{$d.Input}}</textarea></div>
+      <button class="btn primary">Inspect</button>
+    </form>
+    {{with $d.Error}}<p class="flash err">{{.}}</p>{{end}}
+    {{if and $r $r.Host}}
+    <section class="card">
+      <h2>Where it really goes</h2>
+      <dl class="kv">
+        <dt>Host</dt><dd class="mono"><b>{{$r.Host}}</b>{{if $r.Unicode}} <span class="muted">(displays as {{$r.Unicode}})</span>{{end}}</dd>
+        <dt>Scheme</dt><dd class="mono">{{$r.Scheme}}</dd>
+        {{if $r.Port}}<dt>Port</dt><dd class="mono">{{$r.Port}}</dd>{{end}}
+        {{if $r.UserInfo}}<dt>Before @</dt><dd class="mono break">{{$r.UserInfo}}</dd>{{end}}
+        {{if $r.Path}}<dt>Path</dt><dd class="mono break">{{$r.Path}}</dd>{{end}}
+        {{if $r.Fragment}}<dt>Fragment</dt><dd class="mono break">{{$r.Fragment}}</dd>{{end}}
+        <dt>Defanged</dt><dd class="mono break">{{$r.Defanged}} <button class="linkbtn small" data-copy-text="{{$r.Defanged}}">Copy</button></dd>
+      </dl>
+      {{with $r.Warnings}}<div class="notice mt14">{{range .}}<div>• {{.}}</div>{{end}}</div>{{else}}<p class="notice info mt14">No structural warning signs found. That is not a safety verdict.</p>{{end}}
+      {{with $r.Params}}<h class="mt16"3>Query parameters</h3><table class="small"><thead><tr><th>Name</th><th>Value</th></tr></thead><tbody>{{range .}}<tr><td class="mono">{{.Name}}</td><td class="mono break">{{.Value}}{{if .Destination}} <span class="chip waiting plain">→ {{.Destination}}</span>{{end}}</td></tr>{{end}}</tbody></table>{{end}}
+      {{with $d.NewCase}}<p class="mt16"><a class="btn" href="{{.}}">Open a case for {{$r.Host}}</a></p>{{end}}
+    </section>
+    {{end}}
+  </div>
+  <aside class="card"><h2>What it checks</h2><ul class="list small">
+    <li>The real hostname, including text hidden before an <code>@</code></li><li>Internationalized (punycode) names and non-ASCII look-alikes</li>
+    <li>Raw and private IP addresses, unusual ports and schemes</li><li>Invisible or control characters</li><li>Parameters that carry another URL (open redirects)</li></ul></aside>
+</div>
+{{end}}
