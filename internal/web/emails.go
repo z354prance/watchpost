@@ -2,9 +2,7 @@ package web
 
 import (
 	"context"
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,6 +22,7 @@ import (
 // (a letter recorded as sent, or an uploaded copy from Sent Items) or a reply
 // received (an uploaded .eml).
 type Email struct {
+	SourceNote  string
 	ID          int64
 	ThreadID    int64
 	Direction   string
@@ -108,7 +107,7 @@ type Thread struct {
 
 const emailCols = `e.id, COALESCE(e.thread_id, e.id), e.direction, e.channel, COALESCE(e.file_id,0), COALESCE(e.letter_id,0), e.subject, e.from_addr,
 	e.to_addr, e.cc_addr, e.sent_at, e.message_id, e.in_reply_to, e.refs, e.body, e.attachments, COALESCE(e.reply_due::text,''),
-	COALESCE(e.followup_id,0), ` + "COALESCE(NULLIF(u.name,''), u.email, 'former user')" + `, e.created_at`
+	COALESCE(e.followup_id,0), ` + "CASE WHEN e.remote_key<>'' AND e.created_by IS NULL THEN 'Watchpost (Bronkra)' ELSE COALESCE(NULLIF(u.name,''), u.email, 'former user') END" + `, e.created_at, e.source_note`
 
 func (a *App) caseEmails(ctx context.Context, caseID int64) []Email {
 	rows, err := a.db().QueryContext(ctx, `SELECT `+emailCols+` FROM emails e LEFT JOIN users u ON u.id=e.created_by
@@ -123,7 +122,7 @@ func (a *App) caseEmails(ctx context.Context, caseID int64) []Email {
 		var e Email
 		var att []byte
 		if err := rows.Scan(&e.ID, &e.ThreadID, &e.Direction, &e.Channel, &e.FileID, &e.LetterID, &e.Subject, &e.From, &e.To, &e.Cc,
-			&e.SentAt, &e.MessageID, &e.InReplyTo, &e.Refs, &e.Body, &att, &e.ReplyDue, &e.FollowupID, &e.By, &e.CreatedAt); err != nil {
+			&e.SentAt, &e.MessageID, &e.InReplyTo, &e.Refs, &e.Body, &att, &e.ReplyDue, &e.FollowupID, &e.By, &e.CreatedAt, &e.SourceNote); err != nil {
 			a.log.Print(err)
 			continue
 		}
@@ -235,7 +234,7 @@ func (a *App) emailUpload(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	direction := r.FormValue("direction") // auto, sent, received
-	var added, skipped []string
+	var added, skipped, completed []string
 	var lastID int64
 	if len(r.MultipartForm.File["files"]) > 20 {
 		flashErr(w, "Upload at most 20 messages at a time.")
@@ -258,90 +257,26 @@ func (a *App) emailUpload(w http.ResponseWriter, r *http.Request, u *User) {
 			skipped = append(skipped, name+" (Outlook .msg isn't supported yet; save or drag the message as .eml)")
 			continue
 		}
-		an := investigate.AnalyzeEmail(data)
-		if an.From == "" && an.Subject == "" {
-			skipped = append(skipped, name+" (not an email message)")
-			continue
-		}
-		dir := direction
-		if dir != "sent" && dir != "received" {
-			dir = "received"
-			if emailDomain(an.From) != "" && emailDomain(an.From) == emailDomain(u.Email) {
-				dir = "sent"
-			}
-		}
-		msgID := strings.TrimSpace(an.MessageID)
-		if msgID != "" {
-			var exists bool
-			a.db().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM emails WHERE case_id=$1 AND message_id=$2)`, c.ID, msgID).Scan(&exists)
-			if exists {
-				skipped = append(skipped, name+" (already in this case)")
-				continue
-			}
-		}
-		thread := a.findThread(ctx, c.ID, an.References, an.Subject)
-		if thread == 0 && forThread > 0 {
-			thread = forThread
-		}
-		sentAt := time.Now()
-		if an.SentAt != nil {
-			sentAt = *an.SentAt
-		}
-		sum := sha256.Sum256(data)
-		att, _ := json.Marshal(an.Attachments)
-		if an.Attachments == nil {
-			att = []byte("[]")
-		}
-		var threadArg any
-		if thread > 0 {
-			threadArg = thread
-		}
-		tx, err := a.db().BeginTx(ctx, nil)
+		saved, skip, err := a.saveConversationEmail(ctx, incoming{CaseID: c.ID, UserID: u.ID, UserEmail: u.Email, Name: name, Data: data, Dir: direction, Thread: forThread})
 		if err != nil {
-			a.fail(w, err)
-			return
-		}
-		var fileID, id int64
-		err = tx.QueryRow(`INSERT INTO files (case_id, kind, name, content_type, size, sha256, description, data, uploaded_by)
-			VALUES ($1,'correspondence',$2,'message/rfc822',$3,$4,$5,$6,$7) RETURNING id`,
-			c.ID, name, len(data), hex.EncodeToString(sum[:]), clip(map[string]string{"sent": "Sent: ", "received": "Received: "}[dir]+an.Subject, 300), data, u.ID).Scan(&fileID)
-		matched := false
-		if err == nil && dir == "sent" {
-			// The Sent Items copy of a letter already recorded as sent: attach
-			// the original to that entry instead of adding a duplicate.
-			var lid int64
-			if tx.QueryRow(`SELECT e.id FROM emails e WHERE e.case_id=$1 AND e.direction='sent' AND e.letter_id IS NOT NULL AND e.file_id IS NULL
-				AND lower(regexp_replace(e.subject, '\s+', ' ', 'g')) = lower(regexp_replace($2, '\s+', ' ', 'g'))
-				ORDER BY e.sent_at DESC LIMIT 1`, c.ID, strings.TrimSpace(an.Subject)).Scan(&lid) == nil {
-				_, err = tx.Exec(`UPDATE emails SET file_id=$1, message_id=$2, from_addr=$3, to_addr=$4, cc_addr=$5, sent_at=$6, attachments=$7 WHERE id=$8`,
-					fileID, clip(msgID, 500), clip(an.From, 500), clip(an.To, 2000), clip(an.Cc, 2000), sentAt, att, lid)
-				id, matched = lid, true
-			}
-		}
-		if err == nil && !matched {
-			err = tx.QueryRow(`INSERT INTO emails (case_id, thread_id, direction, file_id, subject, from_addr, to_addr, cc_addr, sent_at, message_id,
-				in_reply_to, refs, body, attachments, created_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
-				c.ID, threadArg, dir, fileID, clip(an.Subject, 500), clip(an.From, 500), clip(an.To, 2000), clip(an.Cc, 2000), sentAt, clip(msgID, 500),
-				clip(an.InReplyTo, 500), clip(strings.Join(an.References, " "), 5000), an.BodyText, att, u.ID).Scan(&id)
-		}
-		if err != nil {
-			tx.Rollback()
 			a.log.Printf("email upload: %v", err)
 			skipped = append(skipped, name+" (could not be saved)")
 			continue
 		}
-		if dir == "received" && thread > 0 {
-			// A reply arrived: complete any "expect a reply" follow-up on the thread.
-			tx.Exec(`UPDATE followups SET done_at=now(), done_by=$1 WHERE done_at IS NULL AND id IN
-				(SELECT followup_id FROM emails WHERE COALESCE(thread_id,id)=$2 AND followup_id IS NOT NULL)`, u.ID, thread)
+		if skip != "" {
+			skipped = append(skipped, name+" ("+skip+")")
+			continue
 		}
-		if err := tx.Commit(); err != nil {
-			a.fail(w, err)
-			return
+		lastID = saved.ID
+		an := investigate.AnalyzeEmail(data)
+		if saved.Completed || a.fromWatchedFolder(ctx, c.ID, an.MessageID) {
+			// The complete message behind a watched-folder email: copy its
+			// screenshots and documents exactly.
+			res := a.importAttachments(ctx, c.ID, u.ID, data, "From the complete message uploaded by "+u.Display())
+			if len(res.Added) > 0 {
+				completed = append(completed, fmt.Sprintf("%d attachment(s) copied to evidence", len(res.Added)))
+			}
 		}
-		lastID = id
-		verb := map[string]string{"sent": "sent email saved", "received": "reply received"}[dir]
-		a.event(ctx, c.ID, u.ID, verb, fmt.Sprintf("%s · %s", Email{From: an.From}.Sender(), clip(an.Subject, 120)))
 		added = append(added, clip(an.Subject, 80))
 	}
 	msg := ""
@@ -349,6 +284,9 @@ func (a *App) emailUpload(w http.ResponseWriter, r *http.Request, u *User) {
 		msg = "Saved “" + added[0] + "”."
 	} else if len(added) > 1 {
 		msg = fmt.Sprintf("Saved %d messages.", len(added))
+	}
+	if len(completed) > 0 {
+		msg += " " + strings.Join(completed, "; ") + "."
 	}
 	if len(skipped) > 0 {
 		msg += " Skipped: " + strings.Join(skipped, "; ") + "."

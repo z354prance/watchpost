@@ -37,6 +37,25 @@
       <div class="row-actions"><button class="btn primary">Save</button><button class="btn" name="test" value="1">Save and test</button>{{if $i.HasAIKey}}<button class="btn danger" name="remove" value="1">Remove key</button>{{end}}</div>
       {{end}}
     </form>
+    {{if $d.Mail.Enabled}}
+    <section class="card" id="bronkra">
+      <h2>Company mail (Bronkra)</h2>
+      {{with $d.MailKey}}
+        <dl class="kv small"><dt>Account</dt><dd>{{.Account}}</dd><dt>Access</dt><dd>{{.Scopes}}</dd><dt>Checked</dt><dd>{{time .CheckedAt}}</dd>
+          {{if $d.Mail.Replies}}<dt>Replies</dt><dd>{{if .RepliesCheckedAt}}checked {{ago .RepliesCheckedAt}}{{else}}not checked yet{{end}}{{if .RepliesNote}}<div class="warn-text">{{.RepliesNote}}</div>{{end}}</dd>{{end}}</dl>
+        <div class="row-actions mt10">
+          {{if $d.Mail.Replies}}<form method="post" action="/account/bronkra">{{template "csrf" $u}}<button class="btn sm" name="action" value="replies">Check for replies now</button></form>{{end}}
+          <a class="btn sm" href="/mail-watches">Watched folders</a>
+          <form method="post" action="/account/bronkra" data-confirm="Remove your Bronkra key? Folders watched with it will pause.">{{template "csrf" $u}}<button class="btn sm danger" name="action" value="remove">Remove key</button></form></div>
+      {{else}}
+        <p class="small muted">Save your own Bronkra key so Watchpost can watch mail folders and pick up replies to letters you send. It only reads: it never sends, moves, marks read or deletes mail.</p>
+      {{end}}
+      <form method="post" action="/account/bronkra" class="mt10" autocomplete="off">{{template "csrf" $u}}
+        <div class="field"><label for="bk">{{if $d.MailKey}}Replace key{{else}}API key{{end}}</label><input id="bk" type="password" name="key" autocomplete="new-password" placeholder="ctm_pat_…" required>
+          <div class="hint">In Bronkra open Settings → Apps &amp; API → API keys and create a key with <b>mail read</b> access only. Keys that can change or delete mail are refused. The key is checked with Bronkra, encrypted, and never shown again.</div></div>
+        <button class="btn primary">Check and save key</button></form>
+    </section>
+    {{end}}
     <section class="card">
       <h2>Sessions</h2>
       <ul class="list small">{{range $d.Sessions}}<li class="item-head"><span>{{.UserAgent}}{{if .Current}} <span class="chip ok plain">This browser</span>{{end}}</span><span class="tiny right">active {{ago .LastSeen}} · signed in {{date .Created}}</span></li>{{end}}</ul>

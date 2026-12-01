@@ -5,14 +5,15 @@
   <div class="grow"><h1>{{if eq $l.Status "sent"}}Sent letter{{else}}Draft letter{{end}} {{if eq $l.Status "sent"}}<span class="chip done">Sent</span>{{else}}<span class="chip new">Draft</span>{{end}}</h1>
   <div class="sub">{{$c.Ref}} · {{$c.Title}}{{if $l.ThreadID}} · <a href="/cases/{{$c.Ref}}/emails/{{$l.ThreadID}}">reply in a conversation</a>{{end}}</div></div>
   <div class="row-actions">
-    <a class="btn" href="{{$base}}/pdf" target="_blank" rel="noopener">{{if eq $l.Status "sent"}}Open sent PDF{{else}}Preview PDF{{end}}</a>
+    {{if and (eq $l.Status "draft") $d.Blanks}}<span class="btn disabled" title="Fill in or delete the bracketed prompts first">Preview PDF</span>{{else}}<a class="btn" href="{{$base}}/pdf" target="_blank" rel="noopener">{{if eq $l.Status "sent"}}Open sent PDF{{else}}Preview PDF{{end}}</a>{{end}}
   </div>
 </div>
 <div class="grid main-side">
   <div class="stack">
   {{if eq $l.Status "draft"}}
     <form method="post" action="{{$base}}" class="card" data-guard>{{template "csrf" $u}}
-      {{if $d.Prompts}}<p class="notice mb14">This draft still contains [bracketed prompts]. Replace them before sending.</p>{{end}}
+      {{if $d.Blanks}}<div class="notice mb14"><b>Still to fill in or delete:</b> {{range $i, $b := $d.Blanks}}{{if $i}} · {{end}}<code>{{$b}}</code>{{end}}
+        <div class="small mt6">Option and note lines in brackets are choices: keep the line you want without its marker and delete the rest. The PDF and Record as sent unlock once none are left.</div></div>{{end}}
       {{if gt (len $d.Letterheads) 1}}<div class="field"><label for="lhs">Letterhead</label><select id="lhs" name="letterhead">{{range $d.Letterheads}}<option value="{{.ID}}"{{if eq .ID $lh.ID}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>{{end}}
       <div class="field"><label for="recipient">Recipient</label><input id="recipient" name="recipient" type="text" value="{{$l.Recipient}}"></div>
       <div class="field"><label for="subject">Subject</label><input id="subject" name="subject" type="text" value="{{$l.Subject}}"></div>
@@ -53,7 +54,7 @@
         <div class="field"><label for="rd">Reply expected by (optional)</label><input id="rd" type="date" name="response_due"></div>
         {{if $d.CanTrack}}<label class="check small"><input type="checkbox" name="track" checked> Start takedown tracking (checks every 6 hours for 30 days)</label>{{end}}
         <label class="check small"><input type="checkbox" name="confirm"> I sent the saved version of this letter</label>
-        <button class="btn primary mt10">Record as sent</button>
+        {{if $d.Blanks}}<button class="btn primary mt10" disabled>Record as sent</button><p class="tiny mt6">Fill in or delete the bracketed prompts first.</p>{{else}}<button class="btn primary mt10">Record as sent</button>{{end}}
       </form>
     </section>
     {{if $d.AIReady}}

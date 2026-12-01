@@ -567,7 +567,7 @@ func (a *App) aiLetter(w http.ResponseWriter, r *http.Request, u *User) {
 	a.event(ctx, c.ID, u.ID, "assistant suggested letter wording", cfg.Model+" · "+cfg.Source+" key")
 	lh := a.letterhead(ctx, l.LetterheadID)
 	a.render(w, r, u, "letter", "Letter · "+c.Ref, map[string]any{"Section": "cases", "Case": c, "Letter": l, "Letterhead": lh, "Letterheads": a.letterheads(ctx, true), "Channels": channels,
-		"Prompts": strings.Contains(l.Body+l.Subject, "["), "AI": true, "AIReady": true, "Suggestion": out})
+		"Blanks": letterBlanks(l), "AI": true, "AIReady": true, "Suggestion": out})
 }
 
 // ---- Settings ---------------------------------------------------------------

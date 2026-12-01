@@ -487,3 +487,5 @@ th.sel, td.sel { width: 32px; padding-right: 0; }
   .topbar .search input { width: 180px; }
 }
 @media (max-width: 1380px) { .who { display: none; } }
+.btn.disabled { opacity: .5; cursor: not-allowed; }
+.maxw720 { max-width: 720px; } .p16 { padding: 14px 16px 0; }

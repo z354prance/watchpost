@@ -1,0 +1,780 @@
+package web
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/http"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/z354prance/watchpost/internal/bronkra"
+	"github.com/z354prance/watchpost/internal/investigate"
+)
+
+// Company mail through the Bronkra API. Read-only: watched folders open
+// cases from new mail, and replies to sent letters are matched into case
+// conversations. Each investigator uses their own key.
+
+type MailSettings struct {
+	Enabled      bool
+	URL          string
+	AllowPrivate bool
+	Replies      bool
+}
+
+func (a *App) mailSettings(ctx context.Context) MailSettings {
+	s := MailSettings{URL: bronkra.DefaultBaseURL, Replies: true}
+	a.db().QueryRowContext(ctx, `SELECT bronkra_enabled, bronkra_url, bronkra_allow_private, bronkra_replies FROM app_settings LIMIT 1`).
+		Scan(&s.Enabled, &s.URL, &s.AllowPrivate, &s.Replies)
+	return s
+}
+
+func (s MailSettings) config() bronkra.Config {
+	return bronkra.Config{BaseURL: s.URL, AllowPrivate: s.AllowPrivate}
+}
+
+type MailKey struct {
+	Account, Scopes, RepliesNote string
+	CheckedAt                    time.Time
+	RepliesCheckedAt             *time.Time
+}
+
+func (a *App) mailKeyInfo(ctx context.Context, userID int64) *MailKey {
+	var k MailKey
+	var rc sql.NullTime
+	if a.db().QueryRowContext(ctx, `SELECT account, scopes, checked_at, replies_checked_at, replies_note FROM user_mail_keys WHERE user_id=$1`, userID).
+		Scan(&k.Account, &k.Scopes, &k.CheckedAt, &rc, &k.RepliesNote) != nil {
+		return nil
+	}
+	k.RepliesCheckedAt = nullTime(rc)
+	return &k
+}
+
+var errNoMailKey = errors.New("no Bronkra key is saved for this person")
+
+// mailClient opens a Bronkra client with one investigator's saved key.
+func (a *App) mailClient(ctx context.Context, userID int64) (*bronkra.Client, string, error) {
+	s := a.mailSettings(ctx)
+	if !s.Enabled {
+		return nil, "", errors.New("company mail through Bronkra is turned off (Admin → Mail)")
+	}
+	var sealed []byte
+	var account string
+	var active bool
+	if err := a.db().QueryRowContext(ctx, `SELECT k.credential, k.account, u.active FROM user_mail_keys k JOIN users u ON u.id=k.user_id WHERE k.user_id=$1`, userID).
+		Scan(&sealed, &account, &active); err != nil {
+		return nil, "", errNoMailKey
+	}
+	if !active {
+		return nil, "", errors.New("the key belongs to a deactivated person")
+	}
+	key, err := a.open(sealed)
+	if err != nil {
+		return nil, "", errors.New("the saved Bronkra key can't be opened (AI_ENCRYPTION_KEY changed?); save it again on Account")
+	}
+	c, err := bronkra.New(s.config(), key)
+	return c, account, err
+}
+
+// mailKeySave checks a key with Bronkra (who it belongs to, what it may do)
+// and stores it encrypted. Keys that can change or delete mail are refused.
+func (a *App) mailKeySave(w http.ResponseWriter, r *http.Request, u *User) {
+	ctx := r.Context()
+	back := "/account#bronkra"
+	defer http.Redirect(w, r, back, http.StatusSeeOther)
+	switch r.FormValue("action") {
+	case "remove":
+		a.db().ExecContext(ctx, `DELETE FROM user_mail_keys WHERE user_id=$1`, u.ID)
+		var n int
+		a.db().QueryRowContext(ctx, `SELECT count(*) FROM mail_watches WHERE owner_id=$1 AND active`, u.ID).Scan(&n)
+		a.db().ExecContext(ctx, `UPDATE mail_watches SET active=false, last_note='Paused: the owner removed their Bronkra key.' WHERE owner_id=$1 AND active`, u.ID)
+		msg := "Your Bronkra key was removed."
+		if n > 0 {
+			msg += fmt.Sprintf(" %d watched folder(s) that used it were paused.", n)
+		}
+		flash(w, msg)
+		return
+	case "replies":
+		if !a.cache.Allow(ctx, fmt.Sprintf("bronkra:replies:%d", u.ID), 4, 10*time.Minute) {
+			flashErr(w, "Checked a few times already. Replies are also checked automatically every 5 minutes.")
+			return
+		}
+		n, err := a.checkReplies(ctx, u.ID)
+		if err != nil {
+			flashErr(w, "Checking for replies stopped: "+err.Error())
+		} else {
+			flash(w, fmt.Sprintf("Checked Bronkra for replies: %d new.", n))
+		}
+		return
+	}
+	s := a.mailSettings(ctx)
+	if !s.Enabled {
+		flashErr(w, "Company mail through Bronkra is turned off. An administrator can turn it on under Admin → Mail.")
+		return
+	}
+	if len(a.aiKeyKey()) == 0 {
+		flashErr(w, "Keys can't be saved until an administrator sets an AI_ENCRYPTION_KEY secret of at least 32 characters in Vibe.")
+		return
+	}
+	key := strings.TrimSpace(r.FormValue("key"))
+	client, err := bronkra.New(s.config(), key)
+	if err != nil {
+		flashErr(w, err.Error())
+		return
+	}
+	cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	me, err := client.Me(cctx)
+	if err == nil {
+		err = bronkra.CheckScopes(me.Scopes)
+	}
+	if err == nil && !bronkra.ValidAddress(me.Account) {
+		err = errors.New("Bronkra did not say which account this key belongs to.")
+	}
+	if err != nil {
+		flashErr(w, err.Error()+" The key was not saved.")
+		return
+	}
+	sealed, err := a.seal(key)
+	if err != nil {
+		flashErr(w, "The key could not be encrypted: "+err.Error())
+		return
+	}
+	scopes := clip(strings.Join(me.Scopes, ", "), 1000)
+	if _, err := a.db().ExecContext(ctx, `INSERT INTO user_mail_keys (user_id, credential, account, scopes) VALUES ($1,$2,$3,$4)
+		ON CONFLICT (user_id) DO UPDATE SET credential=EXCLUDED.credential, account=EXCLUDED.account, scopes=EXCLUDED.scopes, checked_at=now()`,
+		u.ID, sealed, me.Account, scopes); err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.event(ctx, 0, u.ID, "Bronkra key saved", me.Account+" · "+scopes)
+	flash(w, "Bronkra key saved for "+me.Account+" ("+scopes+").")
+}
+
+// ---- Admin ----------------------------------------------------------------
+
+func (a *App) adminMail(w http.ResponseWriter, r *http.Request, u *User) {
+	ctx := r.Context()
+	a.render(w, r, u, "admin_mail", "Mail", map[string]any{"Section": "admin", "Admin": "mail", "S": a.mailSettings(ctx),
+		"Watches": a.mailWatches(ctx, 0), "Keys": a.mailKeyCount(ctx), "CanSeal": len(a.aiKeyKey()) > 0, "Default": bronkra.DefaultBaseURL})
+}
+
+func (a *App) mailKeyCount(ctx context.Context) int {
+	var n int
+	a.db().QueryRowContext(ctx, `SELECT count(*) FROM user_mail_keys`).Scan(&n)
+	return n
+}
+
+func (a *App) adminMailSave(w http.ResponseWriter, r *http.Request, u *User) {
+	ctx := r.Context()
+	defer http.Redirect(w, r, "/admin/mail", http.StatusSeeOther)
+	cfg, err := bronkra.Normalize(bronkra.Config{BaseURL: r.FormValue("url"), AllowPrivate: r.FormValue("allow_private") == "on"})
+	if err != nil {
+		flashErr(w, err.Error())
+		return
+	}
+	before := a.snapshotRow(ctx, `SELECT bronkra_enabled, bronkra_url, bronkra_allow_private, bronkra_replies FROM app_settings WHERE $1::int=1 LIMIT 1`, 1)
+	if _, err := a.db().ExecContext(ctx, `UPDATE app_settings SET bronkra_enabled=$1, bronkra_url=$2, bronkra_allow_private=$3, bronkra_replies=$4`,
+		r.FormValue("enabled") == "on", cfg.BaseURL, cfg.AllowPrivate, r.FormValue("replies") == "on"); err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.configChange(ctx, u, "Mail", "Bronkra", before, a.snapshotRow(ctx, `SELECT bronkra_enabled, bronkra_url, bronkra_allow_private, bronkra_replies FROM app_settings WHERE $1::int=1 LIMIT 1`, 1))
+	flash(w, "Mail settings saved. Nothing was contacted.")
+}
+
+// ---- Watched folders ---------------------------------------------------------
+
+type MailWatch struct {
+	ID           int64
+	Name         string
+	OwnerID      int64
+	Owner        string
+	FolderID     string
+	FolderPath   string
+	EveryMinutes int
+	Priority     string
+	GroupID      int64
+	AssignOwner  bool
+	Tags         string
+	ChecklistID  int64
+	StartAfter   time.Time
+	Active       bool
+	NextCheck    time.Time
+	LastCheck    *time.Time
+	LastNote     string
+	Failures     int
+	CreatedAt    time.Time
+	Created      int // cases opened in the last 30 days
+	Recent       []FolderItem
+}
+
+type FolderItem struct {
+	Outcome, Note, Subject, Sender, CaseRef string
+	HandledAt                               time.Time
+}
+
+var watchCols = `w.id, w.name, w.owner_id, ` + who("u") + `, w.folder_id, w.folder_path, w.every_minutes, w.priority, COALESCE(w.group_id,0), w.assign_owner,
+	w.tags, COALESCE(w.checklist_id,0), w.start_after, w.active, w.next_check, w.last_check, w.last_note, w.failures, w.created_at,
+	(SELECT count(*) FROM mail_watch_items i WHERE i.watch_id=w.id AND i.outcome='created' AND i.handled_at > now() - interval '30 days')`
+
+func scanWatch(sc interface{ Scan(...any) error }) (MailWatch, error) {
+	var m MailWatch
+	var last sql.NullTime
+	err := sc.Scan(&m.ID, &m.Name, &m.OwnerID, &m.Owner, &m.FolderID, &m.FolderPath, &m.EveryMinutes, &m.Priority, &m.GroupID, &m.AssignOwner,
+		&m.Tags, &m.ChecklistID, &m.StartAfter, &m.Active, &m.NextCheck, &last, &m.LastNote, &m.Failures, &m.CreatedAt, &m.Created)
+	m.LastCheck = nullTime(last)
+	return m, err
+}
+
+// mailWatches lists watches: all of them, or one owner's when owner > 0.
+func (a *App) mailWatches(ctx context.Context, owner int64) []MailWatch {
+	rows, err := a.db().QueryContext(ctx, `SELECT `+watchCols+` FROM mail_watches w JOIN users u ON u.id=w.owner_id WHERE $1::bigint=0 OR w.owner_id=$1 ORDER BY w.name`, owner)
+	if err != nil {
+		a.log.Print(err)
+		return nil
+	}
+	defer rows.Close()
+	var out []MailWatch
+	for rows.Next() {
+		if m, err := scanWatch(rows); err == nil {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func (a *App) mailWatch(ctx context.Context, id int64) *MailWatch {
+	m, err := scanWatch(a.db().QueryRowContext(ctx, `SELECT `+watchCols+` FROM mail_watches w JOIN users u ON u.id=w.owner_id WHERE w.id=$1`, id))
+	if err != nil {
+		return nil
+	}
+	rows, err := a.db().QueryContext(ctx, `SELECT i.outcome, i.note, i.subject, i.sender, COALESCE(c.ref,''), i.handled_at FROM mail_watch_items i
+		LEFT JOIN cases c ON c.id=i.case_id WHERE i.watch_id=$1 AND i.note <> 'In the folder before the watch started' ORDER BY i.handled_at DESC LIMIT 50`, id)
+	if err == nil {
+		defer rows.Close()
+		for rows.Next() {
+			var it FolderItem
+			rows.Scan(&it.Outcome, &it.Note, &it.Subject, &it.Sender, &it.CaseRef, &it.HandledAt)
+			m.Recent = append(m.Recent, it)
+		}
+	}
+	return &m
+}
+
+// canManageWatch: the owner or an administrator.
+func canManageWatch(u *User, m *MailWatch) bool {
+	return m != nil && (u.IsAdmin() || m.OwnerID == u.ID)
+}
+
+func (a *App) mailWatchesPage(w http.ResponseWriter, r *http.Request, u *User) {
+	ctx := r.Context()
+	owner := u.ID
+	if u.IsAdmin() {
+		owner = 0
+	}
+	data := map[string]any{"Section": "cases", "Watches": a.mailWatches(ctx, owner), "S": a.mailSettings(ctx), "Key": a.mailKeyInfo(ctx, u.ID)}
+	if id := formID(r.URL.Query().Get("open")); id > 0 {
+		if m := a.mailWatch(ctx, id); canManageWatch(u, m) {
+			data["Open"] = m
+		}
+	}
+	a.render(w, r, u, "mail_watches", "Watched folders", data)
+}
+
+// mailWatchForm lists the creator's folders live from Bronkra.
+func (a *App) mailWatchForm(w http.ResponseWriter, r *http.Request, u *User) {
+	ctx := r.Context()
+	data := map[string]any{"Section": "cases", "Priorities": priorities, "Groups": a.groups(ctx), "Checklists": a.checklistTemplates(ctx, true),
+		"Every": []int{5, 15, 30, 60}}
+	edit := &MailWatch{EveryMinutes: 15, Priority: "normal", Active: true, OwnerID: u.ID}
+	if id := formID(r.URL.Query().Get("id")); id > 0 {
+		m := a.mailWatch(ctx, id)
+		if !canManageWatch(u, m) {
+			http.NotFound(w, r)
+			return
+		}
+		edit = m
+	}
+	data["Edit"] = edit
+	client, _, err := a.mailClient(ctx, edit.OwnerID)
+	if err == nil {
+		cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
+		defer cancel()
+		var folders []bronkra.Folder
+		folders, err = client.Folders(cctx)
+		sort.Slice(folders, func(i, j int) bool { return strings.ToLower(folders[i].Path) < strings.ToLower(folders[j].Path) })
+		data["Folders"] = folders
+	}
+	if err != nil {
+		data["FolderError"] = err.Error()
+	}
+	a.render(w, r, u, "mail_watch_edit", "Watch a folder", data)
+}
+
+func (a *App) mailWatchSave(w http.ResponseWriter, r *http.Request, u *User) {
+	ctx := r.Context()
+	id := formID(r.FormValue("id"))
+	var m *MailWatch
+	if id > 0 {
+		if m = a.mailWatch(ctx, id); !canManageWatch(u, m) {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	back := "/mail-watches"
+	if id > 0 {
+		back = fmt.Sprintf("/mail-watches?open=%d", id)
+	}
+	switch r.FormValue("action") {
+	case "pause", "resume":
+		a.db().ExecContext(ctx, `UPDATE mail_watches SET active=$1, failures=0, next_check=now(), last_note=CASE WHEN $1 THEN '' ELSE 'Paused by '||$3 END WHERE id=$2`,
+			r.FormValue("action") == "resume", id, u.Display())
+		a.event(ctx, 0, u.ID, "watched folder "+r.FormValue("action")+"d", m.Name)
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	case "check":
+		a.db().ExecContext(ctx, `UPDATE mail_watches SET next_check=now() WHERE id=$1 AND active`, id)
+		flash(w, "The folder will be checked within a minute.")
+		http.Redirect(w, r, back, http.StatusSeeOther)
+		return
+	case "delete":
+		a.db().ExecContext(ctx, `DELETE FROM mail_watches WHERE id=$1`, id)
+		a.event(ctx, 0, u.ID, "watched folder removed", m.Name+" · "+m.FolderPath)
+		flash(w, "Stopped watching "+m.FolderPath+". Cases it opened are kept.")
+		http.Redirect(w, r, "/mail-watches", http.StatusSeeOther)
+		return
+	}
+	owner := u.ID
+	if m != nil {
+		owner = m.OwnerID
+	}
+	folderID, folderPath, _ := strings.Cut(r.FormValue("folder"), "|")
+	name := clip(strings.TrimSpace(r.FormValue("name")), 120)
+	if folderID == "" || folderPath == "" {
+		flashErr(w, "Choose a folder to watch.")
+		http.Redirect(w, r, "/mail-watches/new", http.StatusSeeOther)
+		return
+	}
+	if name == "" {
+		name = folderPath
+	}
+	every := int(formID(r.FormValue("every")))
+	if !containsInt([]int{5, 15, 30, 60}, every) {
+		every = 15
+	}
+	prio := r.FormValue("priority")
+	if !oneOf(prio, priorities) {
+		prio = "normal"
+	}
+	var tags []string
+	for _, t := range strings.Split(r.FormValue("tags"), ",") {
+		if t = normTag(t); t != "" {
+			tags = append(tags, t)
+		}
+	}
+	args := []any{name, owner, clip(folderID, 200), clip(folderPath, 500), every, prio, nullID(formID(r.FormValue("group"))), r.FormValue("assign_owner") == "on",
+		strings.Join(tags, ","), nullID(formID(r.FormValue("checklist")))}
+	if id > 0 {
+		args = append(args, id)
+		_, err := a.db().ExecContext(ctx, `UPDATE mail_watches SET name=$1, owner_id=$2, folder_id=$3, folder_path=$4, every_minutes=$5, priority=$6, group_id=$7,
+			assign_owner=$8, tags=$9, checklist_id=$10, next_check=now() WHERE id=$11`, args...)
+		if err != nil {
+			a.fail(w, err)
+			return
+		}
+		a.event(ctx, 0, u.ID, "watched folder updated", name+" · "+folderPath)
+		flash(w, "Saved.")
+	} else {
+		start := time.Now()
+		if r.FormValue("backfill") == "7" {
+			start = start.AddDate(0, 0, -7)
+		}
+		args = append(args, start, u.ID)
+		if err := a.db().QueryRowContext(ctx, `INSERT INTO mail_watches (name, owner_id, folder_id, folder_path, every_minutes, priority, group_id, assign_owner, tags, checklist_id, start_after, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, args...).Scan(&id); err != nil {
+			a.fail(w, err)
+			return
+		}
+		a.event(ctx, 0, u.ID, "watched folder added", name+" · "+folderPath)
+		flash(w, "Watching "+folderPath+". The first check runs within a minute.")
+		back = fmt.Sprintf("/mail-watches?open=%d", id)
+	}
+	http.Redirect(w, r, back, http.StatusSeeOther)
+}
+
+// fromWatchedFolder reports whether a message in a case was brought in by a
+// watched folder (so its complete copy should fill in the attachments).
+func (a *App) fromWatchedFolder(ctx context.Context, caseID int64, messageID string) bool {
+	if strings.TrimSpace(messageID) == "" {
+		return false
+	}
+	var ok bool
+	a.db().QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mail_watch_items WHERE case_id=$1 AND message_id=$2)`, caseID, strings.TrimSpace(messageID)).Scan(&ok)
+	return ok
+}
+
+// ---- Runner ------------------------------------------------------------------
+
+// runDueMailWatches claims due watches (safe across replicas) and checks them.
+func (a *App) runDueMailWatches(ctx context.Context) {
+	db := a.db()
+	if db == nil {
+		return
+	}
+	var enabled bool
+	db.QueryRowContext(ctx, `SELECT bronkra_enabled FROM app_settings LIMIT 1`).Scan(&enabled)
+	if !enabled {
+		return
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return
+	}
+	defer tx.Rollback()
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM mail_watches WHERE active AND next_check <= now() ORDER BY next_check LIMIT 3 FOR UPDATE SKIP LOCKED`)
+	if err != nil {
+		return
+	}
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		rows.Scan(&id)
+		ids = append(ids, id)
+	}
+	rows.Close()
+	for _, id := range ids {
+		tx.ExecContext(ctx, `UPDATE mail_watches SET next_check = now() + make_interval(mins => every_minutes) WHERE id=$1`, id)
+	}
+	if tx.Commit() != nil {
+		return
+	}
+	for _, id := range ids {
+		a.bg.Add(1)
+		go func(id int64) {
+			defer a.bg.Done()
+			c, cancel := context.WithTimeout(a.bgCtx, 4*time.Minute)
+			defer cancel()
+			a.checkWatch(c, id)
+		}(id)
+	}
+}
+
+// Per check, at most this many new messages are imported and this many
+// Bronkra calls made (Bronkra allows 120 a minute per key).
+const (
+	watchMessagesPerRun = 15
+	watchCallsPerRun    = 80
+)
+
+func (a *App) checkWatch(ctx context.Context, id int64) {
+	m := a.mailWatch(ctx, id)
+	if m == nil || !m.Active {
+		return
+	}
+	note, failed := a.runWatch(ctx, m)
+	db := a.db()
+	ctx = context.WithoutCancel(ctx)
+	if failed {
+		// Back off after repeated failures; pause after a day of them.
+		db.ExecContext(ctx, `UPDATE mail_watches SET last_check=now(), last_note=$2, failures=failures+1,
+			next_check = now() + make_interval(mins => LEAST(every_minutes * (failures+2), 240)),
+			active = failures+1 < 48 WHERE id=$1`, id, clip(note, 500))
+		return
+	}
+	db.ExecContext(ctx, `UPDATE mail_watches SET last_check=now(), last_note=$2, failures=0 WHERE id=$1`, id, clip(note, 500))
+}
+
+func (a *App) runWatch(ctx context.Context, m *MailWatch) (string, bool) {
+	client, _, err := a.mailClient(ctx, m.OwnerID)
+	if err != nil {
+		return "Not checked: " + err.Error(), true
+	}
+	db := a.db()
+	calls := 0
+	// Zimbra's after: is by day, so look from the day before and let the
+	// list of handled messages stop repeats.
+	query := "after:" + m.StartAfter.In(a.tz).AddDate(0, 0, -1).Format("01/02/2006")
+	firstRun := m.LastCheck == nil && m.StartAfter.After(m.CreatedAt.Add(-time.Minute))
+	var fresh []bronkra.Found
+	for offset := 0; offset >= 0 && calls < 10; {
+		calls++
+		page, next, err := client.InFolder(ctx, m.FolderID, query, offset, 50)
+		if err != nil {
+			return "Not checked: " + err.Error(), true
+		}
+		known := 0
+		for _, f := range page {
+			var seen bool
+			db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM mail_watch_items WHERE watch_id=$1 AND remote_key=$2)`, m.ID, watchKey(f)).Scan(&seen)
+			if seen {
+				known++
+			} else {
+				fresh = append(fresh, f)
+			}
+		}
+		// Results are newest first: a page of messages already handled means
+		// everything older has been handled too.
+		if len(page) == 0 || known == len(page) || next <= offset {
+			break
+		}
+		offset = next
+	}
+	if firstRun {
+		// Mail already in the folder when the watch started is noted, not imported.
+		for _, f := range fresh {
+			db.ExecContext(ctx, `INSERT INTO mail_watch_items (watch_id, remote_key, outcome, note, subject, sender) VALUES ($1,$2,'skipped','In the folder before the watch started',$3,$4) ON CONFLICT DO NOTHING`,
+				m.ID, watchKey(f), clip(f.Subject, 300), clip(f.From, 300))
+		}
+		return fmt.Sprintf("Started. %d message(s) already in the folder were left alone; new mail will open cases.", len(fresh)), false
+	}
+	// Oldest first, so conversations are built in order.
+	for i, j := 0, len(fresh)-1; i < j; i, j = i+1, j-1 {
+		fresh[i], fresh[j] = fresh[j], fresh[i]
+	}
+	created, added, dups, failed := 0, 0, 0, 0
+	var lastErr error
+	for i, f := range fresh {
+		if i >= watchMessagesPerRun || calls >= watchCallsPerRun {
+			break
+		}
+		outcome, err := a.importWatched(ctx, m, client, f, &calls)
+		switch {
+		case err != nil:
+			failed++
+			lastErr = err
+			var be *bronkra.Error
+			if errors.As(err, &be) && (be.Code == "rate_limited" || be.Code == "invalid_token" || be.Code == "signin_required" || be.Code == "network") {
+				// Stop now and try again next time; nothing was recorded for this message.
+				return fmt.Sprintf("Stopped after %d new case(s): %s", created, err.Error()), created == 0 && added == 0
+			}
+		case outcome == "created":
+			created++
+		case outcome == "added":
+			added++
+		case outcome == "duplicate":
+			dups++
+		}
+	}
+	note := fmt.Sprintf("%d new case(s), %d added to existing cases", created, added)
+	if dups > 0 {
+		note += fmt.Sprintf(", %d already in a case", dups)
+	}
+	if failed > 0 {
+		note += fmt.Sprintf(", %d failed (%v)", failed, lastErr)
+	}
+	if len(fresh) > watchMessagesPerRun {
+		note += fmt.Sprintf(". %d more will be handled on the next checks", len(fresh)-watchMessagesPerRun)
+	}
+	return note + ".", false
+}
+
+func watchKey(f bronkra.Found) string { return "bronkra:" + strings.ToLower(f.Mailbox) + ":" + f.ID }
+
+const shortenedNote = "Shortened: Bronkra returns at most 30,000 characters of a message's source, so this copy and its attachments are incomplete. Upload the complete .eml (from Bronkra or your mail program) under Correspondence to replace it and copy every attachment exactly."
+
+// importWatched handles one new message: it records it in the case of its
+// conversation, or opens a new case, then copies its attachments.
+func (a *App) importWatched(ctx context.Context, m *MailWatch, client *bronkra.Client, f bronkra.Found, calls *int) (string, error) {
+	db := a.db()
+	record := func(outcome, note, msgID, subject, sender string, caseID int64) {
+		db.ExecContext(context.WithoutCancel(ctx), `INSERT INTO mail_watch_items (watch_id, remote_key, message_id, case_id, outcome, note, subject, sender)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`, m.ID, watchKey(f), clip(msgID, 500), nullID(caseID), outcome, clip(note, 1000), clip(subject, 300), clip(sender, 300))
+	}
+	*calls++
+	source, truncated, err := client.Original(ctx, f.ID)
+	if err != nil {
+		var be *bronkra.Error
+		if errors.As(err, &be) && be.Code == "tool_error" {
+			record("failed", err.Error(), "", f.Subject, f.From, 0)
+		}
+		return "", err
+	}
+	raw := []byte(source)
+	an := investigate.AnalyzeEmail(raw)
+	if an.From == "" && an.Subject == "" {
+		record("failed", "Bronkra returned something that isn't an email", "", f.Subject, f.From, 0)
+		return "failed", nil
+	}
+	msgID := strings.TrimSpace(an.MessageID)
+	subject := fallback(strings.TrimSpace(an.Subject), "(no subject)")
+	// Already in a case (forwarded twice, or watched from two folders)?
+	if msgID != "" {
+		var caseID int64
+		var ref string
+		if db.QueryRowContext(ctx, `SELECT e.case_id, c.ref FROM emails e JOIN cases c ON c.id=e.case_id WHERE e.message_id=$1 ORDER BY e.id LIMIT 1`, msgID).Scan(&caseID, &ref) == nil {
+			record("duplicate", "Already in "+ref, msgID, subject, an.From, caseID)
+			return "duplicate", nil
+		}
+	}
+	// Part of a conversation already in a case: add it there.
+	var caseID int64
+	outcome := "created"
+	if ids := append([]string{an.InReplyTo}, an.References...); len(ids) > 0 {
+		var clean []string
+		for _, x := range ids {
+			if x = strings.TrimSpace(x); x != "" {
+				clean = append(clean, x)
+			}
+		}
+		if len(clean) > 0 {
+			if db.QueryRowContext(ctx, `SELECT e.case_id FROM emails e JOIN cases c ON c.id=e.case_id WHERE e.message_id = ANY($1) ORDER BY e.id DESC LIMIT 1`, pqArray(clean)).Scan(&caseID) == nil {
+				outcome = "added"
+			}
+		}
+	}
+	text := ""
+	var msg bronkra.Message
+	haveMsg := false
+	if truncated && *calls < watchCallsPerRun {
+		*calls++
+		if msg, err = client.GetMessage(ctx, f.ID); err == nil {
+			haveMsg = true
+			text = msg.Text
+		}
+	}
+	if caseID == 0 {
+		caseID, err = a.caseFromEmail(ctx, m, an, subject, text)
+		if err != nil {
+			record("failed", "Could not open a case: "+err.Error(), msgID, subject, an.From, 0)
+			return "failed", nil
+		}
+	}
+	in := incoming{CaseID: caseID, Name: cleanName(clip(subject, 80)) + ".eml", Data: raw, Dir: "received", RemoteKey: watchKey(f)}
+	if truncated {
+		in.SourceNote = shortenedNote
+		in.Text = text
+	}
+	if _, skip, err := a.saveConversationEmail(ctx, in); err != nil || skip != "" {
+		a.log.Printf("watch %d: saving email: %v %s", m.ID, err, skip)
+	}
+	origin := fmt.Sprintf("From the watched folder %s (Bronkra)", m.FolderPath)
+	var notes []string
+	if !truncated {
+		res := a.importAttachments(ctx, caseID, 0, raw, origin)
+		if len(res.Added) > 0 {
+			notes = append(notes, fmt.Sprintf("%d attachment(s) copied to evidence", len(res.Added)))
+		}
+		if len(res.Skipped) > 0 {
+			notes = append(notes, "kept only in the email: "+strings.Join(res.Skipped, ", "))
+		}
+	} else if haveMsg {
+		copied, missing := a.copyBronkraAttachments(ctx, client, caseID, msg, origin, calls)
+		if copied > 0 {
+			notes = append(notes, fmt.Sprintf("%d attachment(s) copied through Bronkra", copied))
+		}
+		if len(missing) > 0 {
+			notes = append(notes, "not copied yet: "+strings.Join(missing, ", "))
+			a.db().ExecContext(ctx, `UPDATE cases SET summary = summary || $2 WHERE id=$1`, caseID,
+				"\n\nAttachments Bronkra couldn't hand over: "+strings.Join(missing, ", ")+". Upload the complete .eml under Correspondence to copy them exactly.")
+		}
+	}
+	if truncated {
+		notes = append(notes, "message shortened by Bronkra")
+	}
+	var ref string
+	db.QueryRowContext(ctx, `SELECT ref FROM cases WHERE id=$1`, caseID).Scan(&ref)
+	record(outcome, strings.Join(notes, "; "), msgID, subject, an.From, caseID)
+	return outcome, nil
+}
+
+// caseFromEmail opens a complaint case for a new message in a watched folder.
+func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.EmailAnalysis, subject, text string) (int64, error) {
+	body := text
+	if body == "" {
+		body = an.BodyText
+	}
+	fresh, _ := splitQuoted(body)
+	fresh = strings.TrimSpace(fresh)
+	if r := []rune(fresh); len(r) > 1500 {
+		fresh = string(r[:1500]) + "…"
+	}
+	when := time.Now()
+	if an.SentAt != nil {
+		when = *an.SentAt
+	}
+	summary := fmt.Sprintf("Opened automatically from the watched folder %s (Bronkra) for a message from %s, %s. The full email is under Correspondence.",
+		m.FolderPath, fallback(an.From, "an unknown sender"), when.In(a.tz).Format("Jan 2, 2006 3:04 PM MST"))
+	if fresh != "" {
+		summary += "\n\n" + fresh
+	}
+	var assignee any
+	if m.AssignOwner {
+		assignee = m.OwnerID
+	}
+	var id int64
+	var ref string
+	err := a.db().QueryRowContext(ctx, `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, status, group_id)
+		VALUES ('WP-' || nextval('case_number_seq'), 'complaint', $1, '', $2, $3, $4, $5, $6, CASE WHEN $5::bigint IS NULL THEN 'new' ELSE 'investigating' END, $7)
+		RETURNING id, ref`, clip(subject, 200), clip(summary, 20000), clip(an.From, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID)).Scan(&id, &ref)
+	if err != nil {
+		return 0, err
+	}
+	for _, t := range append(strings.Split(m.Tags, ","), "watched-folder") {
+		if t = normTag(t); t != "" {
+			a.db().ExecContext(ctx, `INSERT INTO case_tags VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, t)
+		}
+	}
+	if m.AssignOwner {
+		a.db().ExecContext(ctx, `INSERT INTO watches (case_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, m.OwnerID)
+	}
+	a.event(ctx, id, 0, "created", fmt.Sprintf("complaint case from the watched folder %s · %s", m.FolderPath, clip(subject, 120)))
+	if m.ChecklistID > 0 {
+		for _, t := range a.checklistTemplates(ctx, true) {
+			if t.ID == m.ChecklistID {
+				a.addChecklist(ctx, id, 0, t.Name, t.Steps)
+			}
+		}
+	}
+	return id, nil
+}
+
+// copyBronkraAttachments copies what Bronkra can hand over for a message
+// whose source was cut short: pictures (Bronkra's viewing copy, which may be
+// resized) and small text files. Everything else is listed as missing.
+func (a *App) copyBronkraAttachments(ctx context.Context, client *bronkra.Client, caseID int64, msg bronkra.Message, origin string, calls *int) (int, []string) {
+	copied := 0
+	var missing []string
+	for _, p := range msg.Attachments {
+		name := fallback(p.Name, "attachment-"+p.Part)
+		if !isEvidenceAttachment(p.Name, p.Type) {
+			continue
+		}
+		if *calls >= watchCallsPerRun {
+			missing = append(missing, name)
+			continue
+		}
+		switch {
+		case p.PictureID != "":
+			*calls++
+			img, err := client.Picture(ctx, p.PictureID)
+			if err != nil || len(img.Data) < minEvidenceImage {
+				if err != nil {
+					missing = append(missing, name)
+				}
+				continue
+			}
+			if _, _, err := a.addEvidenceFile(ctx, caseID, 0, name, img.MimeType, img.Data, "Attachment: "+name,
+				"Bronkra picture copy: Bronkra may have resized or re-encoded it, so it is not the original file. "+origin+"."); err == nil {
+				copied++
+			}
+		case p.Part != "" && (strings.HasPrefix(p.Type, "text/") || p.Type == "application/json") && p.Size <= 64<<10:
+			*calls++
+			text, ok, err := client.AttachmentText(ctx, msg.AttachmentsID, p.Part)
+			if err != nil || !ok {
+				missing = append(missing, name)
+				continue
+			}
+			if _, _, err := a.addEvidenceFile(ctx, caseID, 0, name, p.Type, []byte(text), "Attachment: "+name,
+				"Text read through Bronkra's attachment reader. "+origin+"."); err == nil {
+				copied++
+			}
+		default:
+			missing = append(missing, name)
+		}
+	}
+	return copied, missing
+}

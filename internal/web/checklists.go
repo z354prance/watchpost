@@ -138,7 +138,7 @@ func (a *App) addChecklist(ctx context.Context, caseID, userID int64, name strin
 	}
 	defer tx.Rollback()
 	var id int64
-	if err := tx.QueryRow(`INSERT INTO case_checklists (case_id, name, created_by) VALUES ($1,$2,$3) RETURNING id`, caseID, name, userID).Scan(&id); err != nil {
+	if err := tx.QueryRow(`INSERT INTO case_checklists (case_id, name, created_by) VALUES ($1,$2,$3) RETURNING id`, caseID, name, nullID(userID)).Scan(&id); err != nil {
 		return err
 	}
 	for i, s := range steps {

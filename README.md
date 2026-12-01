@@ -18,6 +18,9 @@ Watchpost is the team's abuse-investigation workspace. It is a ground-up rebuild
 | **Duplicate warning** | The New case form warns while you type if the target, or another name under the same registered domain, is already in an open or recently closed case, and asks before creating one anyway. |
 | **Provider scorecard** | For each registrar and hosting network: cases, reports sent, takedowns confirmed, median time from report to takedown, and tracked cases with no action after 7 days. |
 | **Bulk actions** | Tick cases in the case list to assign, tag, move to a group, change status or close them with an outcome together. |
+| **Watched mail folders** | Each new message in a watched Bronkra folder opens a complaint case (or joins the case of its conversation), saves the email in the case's conversation and copies its screenshots and documents to evidence with their SHA-256. Uses the key of the investigator who set the watch up; read-only. |
+| **Replies from Bronkra** | Replies to letters you record as sent are found in Bronkra with your key (the sent message's Message-ID is read from your Sent folder) and added to the case conversation, only when their headers refer to your letter. |
+| **Response templates** | The abuse team's 45 email response templates. Bracketed prompts like `[Option]` or `[hosting provider]` must be filled in or deleted before a letter can be exported as a PDF or recorded as sent. |
 | **Live updates** | An open case page picks up new notes as they're added, and shows a small bar when someone else changes the case. |
 | **Team workflow** | My work home, follow-ups, a month calendar, escalations, watched cases and a mention inbox. Working groups with a shared queue, case transfer with a hand-off note, away status shown when assigning, saved case-list views, and shared working summaries across related cases. |
 | **Guided work** | Checklists (steps can require a written response), intake presets on the New case form, note templates, and draft autosave for notes, decisions and summaries (kept 7 days, offered back if you return). Conflicting edits get a field-by-field merge screen. |
@@ -78,6 +81,16 @@ Both kinds of key can be used together. A person's own key is used first; otherw
 - Vibe may need to allow outbound traffic to the provider's host (for example `api.openai.com`, `api.anthropic.com`, `generativelanguage.googleapis.com`, or your OpenRouter or Azure endpoint). If it's blocked, the assistant says it couldn't reach the provider.
 - A personal base URL must be `https://` and point to a public address; Watchpost refuses to send requests from personal settings to private, loopback, link-local or internal hosts. Only the administrator's company setting may point at an internal gateway.
 - Watchpost records that a request was made (who, which case, model, success) but not the prompt or reply.
+
+### Optional: company mail through Bronkra
+
+1. **Admin → Mail:** tick **Turn on Bronkra mail**. The address defaults to `https://bronkra.corporatetools.com/api/v1`; tick **trusted private address** only if it resolves to an internal network address. Saving contacts nothing. Keys are encrypted with the `AI_ENCRYPTION_KEY` secret, so that must be set.
+2. **Each investigator → Account → Company mail (Bronkra):** in Bronkra open Settings → Apps & API → API keys, create a key with **mail read** access only, and paste it. Watchpost asks Bronkra who it belongs to and what it may do; keys that can change or delete mail are refused.
+3. **Watched folders** (from Account, or Admin → Mail): choose a folder (listed live from Bronkra, shared mailboxes included), how often to check, and the new cases' priority, group, checklist and tags. Mail already in the folder is left alone unless you choose to import the last 7 days.
+
+What Bronkra can hand over: up to 30,000 characters of a message's source, image attachments through its picture viewer (possibly resized), and text attachments up to 64 KB. It can't return PDF or Word files. Messages that fit are copied exactly. For longer ones, the email is saved shortened and marked so, pictures are saved as clearly labelled viewer copies, and missing documents are listed in the case summary. Uploading the complete `.eml` under the case's Correspondence replaces the shortened copy and copies every attachment exactly, and the picture copies are marked superseded.
+
+Watchpost only calls Bronkra's read tools (`mail_list_folders`, `mail_search`, `mail_original`, `mail_get_message`, `mail_get_attachment_text`, `pictures_view`); the client refuses any other. Bronkra keys may only work from the company network; if Vibe can't reach Bronkra, checks report it and back off.
 
 ### Optional: ICANN document import
 

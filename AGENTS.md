@@ -19,5 +19,7 @@ Code conventions:
 - No inline `<script>` or `style=""`, because the CSP blocks them. Add classes to `internal/web/static/app.css`.
 - Outbound requests whose address a user can influence (personal AI base URLs, RDAP redirects) must use `investigate.PublicOnlyTransport()` so they can't reach internal services.
 - Redirect targets from requests go through `safeNext`. Development sign-in only answers direct requests from the same machine.
+- Bronkra (company mail) is read-only: `internal/bronkra` refuses every tool not in its read-only list. Keep it that way.
+- Letters can't be exported or recorded as sent while `[bracketed prompts]` or `{{fields}}` remain (`letterBlanks`).
 - Lookups must stay passive and must report failure as "unavailable", never as a clean result.
 - Run `go vet ./... && go test ./...` before pushing.

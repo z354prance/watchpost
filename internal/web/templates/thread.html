@@ -30,6 +30,7 @@
           {{if $m.Cc}}<div><span class="muted">Cc</span> {{$m.Cc}}</div>{{end}}
           <div><span class="muted">Date</span> {{time $m.SentAt}}</div>
         </div>
+        {{if $m.SourceNote}}<p class="notice small mb8">{{$m.SourceNote}}</p>{{end}}
         <div class="mail-text">{{$m.Fresh}}</div>
         {{with $m.Quoted}}<details class="quoted"><summary>•••<span class="sr"> Show quoted text</span></summary><div class="mail-text q">{{.}}</div></details>{{end}}
         {{if $m.Attachments}}

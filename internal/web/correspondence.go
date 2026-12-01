@@ -13,6 +13,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -279,8 +280,8 @@ func (a *App) letterView(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	lh := a.letterhead(r.Context(), l.LetterheadID)
 	_, canTrack := takedownTarget(c)
-	a.render(w, r, u, "letter", "Letter · "+c.Ref, map[string]any{"CanTrack": canTrack && !a.takedownWatch(r.Context(), c.ID).Active(), "Section": "cases", "Case": c, "Letter": l, "Letterhead": lh, "Letterheads": a.letterheads(r.Context(), true), "AIReady": l.Status == "draft" && a.aiAvailable(r.Context(), u),
-		"Channels": channels, "Prompts": strings.Contains(l.Body+l.Subject, "[")})
+	a.render(w, r, u, "letter", "Letter · "+c.Ref, map[string]any{"Blanks": letterBlanks(l), "CanTrack": canTrack && !a.takedownWatch(r.Context(), c.ID).Active(), "Section": "cases", "Case": c, "Letter": l, "Letterhead": lh, "Letterheads": a.letterheads(r.Context(), true), "AIReady": l.Status == "draft" && a.aiAvailable(r.Context(), u),
+		"Channels": channels})
 }
 
 func (a *App) letterSave(w http.ResponseWriter, r *http.Request, u *User) {
@@ -338,6 +339,28 @@ func (a *App) renderLetter(ctx context.Context, c *Case, l *Letter, sentAt time.
 	return d.Bytes()
 }
 
+// letterPrompt matches a [bracketed prompt] left for the investigator to fill
+// in or delete; letterField matches a template field that wasn't filled.
+var (
+	letterPrompt = regexp.MustCompile(`\[[^\]\r\n]+\]`)
+	letterField  = regexp.MustCompile(`\{\{\s*[a-z_.]+\s*\}\}`)
+)
+
+// letterBlanks lists what still has to be filled in before a draft can be
+// exported or recorded as sent.
+func letterBlanks(l *Letter) []string {
+	text := l.Subject + "\n" + l.Body
+	seen := map[string]bool{}
+	var out []string
+	for _, m := range append(letterPrompt.FindAllString(text, -1), letterField.FindAllString(text, -1)...) {
+		if !seen[m] && len(out) < 20 {
+			seen[m] = true
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
 func (a *App) letterPDF(w http.ResponseWriter, r *http.Request, u *User) {
 	c := a.caseFor(w, r, u)
 	if c == nil {
@@ -353,6 +376,11 @@ func (a *App) letterPDF(w http.ResponseWriter, r *http.Request, u *User) {
 		// The exact PDF recorded when the letter was sent.
 		a.db().QueryRowContext(r.Context(), `SELECT pdf FROM letters WHERE id=$1`, l.ID).Scan(&data)
 	} else {
+		if len(letterBlanks(l)) > 0 {
+			flashErr(w, "Replace or delete every [bracketed prompt] and template field before exporting the PDF.")
+			http.Redirect(w, r, fmt.Sprintf("/cases/%s/letters/%d", c.Ref, l.ID), http.StatusSeeOther)
+			return
+		}
 		data = a.renderLetter(r.Context(), c, l, time.Now())
 		name = fmt.Sprintf("%s-letter-%d-DRAFT.pdf", c.Ref, l.ID)
 	}
@@ -373,6 +401,11 @@ func (a *App) letterSent(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	dest := fmt.Sprintf("/cases/%s/letters/%d", c.Ref, l.ID)
 	if l.Status != "draft" {
+		http.Redirect(w, r, dest, http.StatusSeeOther)
+		return
+	}
+	if len(letterBlanks(l)) > 0 {
+		flashErr(w, "Replace or delete every [bracketed prompt] and template field before recording the letter as sent.")
 		http.Redirect(w, r, dest, http.StatusSeeOther)
 		return
 	}

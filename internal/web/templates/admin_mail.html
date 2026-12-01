@@ -1,0 +1,33 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}{{$s := $d.S}}
+{{template "adminnav" $d.Admin}}
+<div class="grid main-side">
+  <div class="stack">
+    <form method="post" action="/admin/mail" class="card">{{template "csrf" $u}}
+      <h2>Company mail through Bronkra</h2>
+      <p class="small muted">Lets investigators use their own Bronkra key to watch mail folders (each new message opens a case) and to pick up replies to letters they send. Watchpost only reads mail; it never sends, moves, marks read or deletes anything.</p>
+      <label class="check mt10"><input type="checkbox" name="enabled"{{if $s.Enabled}} checked{{end}}> Turn on Bronkra mail</label>
+      <label class="check"><input type="checkbox" name="replies"{{if $s.Replies}} checked{{end}}> Check for replies to sent letters every 5 minutes</label>
+      <div class="field mt10"><label for="burl">Bronkra API address</label><input id="burl" type="text" name="url" value="{{$s.URL}}" placeholder="{{$d.Default}}"></div>
+      <label class="check small"><input type="checkbox" name="allow_private"{{if $s.AllowPrivate}} checked{{end}}> Trusted private address (only if this name resolves to an internal network address)</label>
+      <button class="btn primary mt12">Save</button>
+      <p class="tiny mt8">Saving contacts nothing. {{$d.Keys}} person(s) have saved a key.{{if not $d.CanSeal}} <span class="warn-text">Keys can't be saved until the AI_ENCRYPTION_KEY secret (32+ characters) is set in Vibe.</span>{{end}}</p>
+    </form>
+    <section class="card flush">
+      <h2 class="p16">Watched folders <a class="right btn sm" href="/mail-watches/new">Watch a folder</a></h2>
+      <table><thead><tr><th>Watch</th><th>Folder</th><th class="hide-sm">Owner</th><th>Status</th><th class="hide-sm">Cases (30 days)</th></tr></thead><tbody>
+        {{range $d.Watches}}<tr><td><a href="/mail-watches?open={{.ID}}">{{.Name}}</a></td><td class="small mono break">{{.FolderPath}}</td><td class="hide-sm">{{.Owner}}</td>
+          <td>{{if .Active}}<span class="chip ok plain">Watching</span>{{else}}<span class="chip closed">Paused</span>{{end}}{{if .Failures}} <span class="chip bad plain">{{.Failures}} failed</span>{{end}}</td><td class="hide-sm">{{.Created}}</td></tr>
+        {{else}}<tr><td colspan="5" class="empty">No folders are watched yet.</td></tr>{{end}}
+      </tbody></table>
+    </section>
+  </div>
+  <aside class="stack">
+    <section class="card"><h2>Before turning it on</h2><ul class="list small">
+      <li>Bronkra keys may only work from the company network. If Vibe can't reach Bronkra, checks report “could not be reached”.</li>
+      <li>Each person adds their own key on their Account page, with <b>mail read</b> access only.</li>
+      <li>Bronkra hands over at most 30,000 characters of a message's source and can't return PDF or Word files. Pictures come through Bronkra's viewer copy, which may be resized. Cases say clearly when a copy is incomplete, and uploading the complete .eml fills in every attachment exactly.</li>
+    </ul></section>
+  </aside>
+</div>
+{{end}}

@@ -485,7 +485,7 @@
       <tr>
         <td><a href="{{$base}}/evidence/{{.ID}}">{{.Name}}</a>{{if or (eq .ContentType "image/png") (eq .ContentType "image/jpeg") (eq .ContentType "image/gif") (eq .ContentType "image/webp")}} · <a class="small" href="{{$base}}/evidence/{{.ID}}?view=1" target="_blank" rel="noopener">view</a>{{end}}
           {{if eq .Kind "email"}} <span class="tag">email</span>{{end}}{{if .Duplicate}} <span class="chip waiting plain" title="Another file in this case has the same SHA-256">duplicate</span>{{end}}
-          {{if .Description}}<div class="small muted">{{.Description}}</div>{{end}}<div class="tiny">{{.ContentType}}</div></td>
+          {{if .Description}}<div class="small muted">{{.Description}}</div>{{end}}{{if .SourceNote}}<div class="small {{if hasPrefix .SourceNote "Bronkra picture copy"}}warn-text{{else}}muted{{end}}">{{.SourceNote}}</div>{{end}}<div class="tiny">{{.ContentType}}</div></td>
         <td class="hide-sm nowrap">{{bytes .Size}}</td>
         <td class="hide-sm small">{{.Uploader}}<div class="tiny"><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></div></td>
         <td class="mono small break maxw220">{{.SHA256}}</td>

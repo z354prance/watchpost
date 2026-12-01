@@ -258,6 +258,8 @@ func (a *App) runScheduler(ctx context.Context) {
 	for {
 		a.runDueSchedules(ctx)
 		a.runDueTakedowns(ctx)
+		a.runDueMailWatches(ctx)
+		a.runDueReplyChecks(ctx)
 		if !indexed && a.db() != nil {
 			indexed = true
 			a.bg.Add(1)

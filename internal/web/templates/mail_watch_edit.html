@@ -1,0 +1,28 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}{{$m := $d.Edit}}
+<div class="crumbs"><a href="/mail-watches">← Watched folders</a></div>
+<div class="head"><div class="grow"><h1>{{if $m.ID}}Edit {{$m.Name}}{{else}}Watch a folder{{end}}</h1><div class="sub">Folders are listed live from {{if $m.ID}}{{$m.Owner}}'s{{else}}your{{end}} Bronkra account, including shared mailboxes.</div></div></div>
+<form method="post" action="/mail-watches" class="card maxw720">{{template "csrf" $u}}<input type="hidden" name="id" value="{{$m.ID}}">
+  {{if $d.FolderError}}<p class="notice">Couldn't list folders: {{$d.FolderError}}</p>{{end}}
+  <div class="field"><label for="wf">Folder</label>
+    <select id="wf" name="folder" required><option value="">Choose a folder…</option>
+      {{range $d.Folders}}<option value="{{.ID}}|{{.Path}}"{{if eq .ID $m.FolderID}} selected{{end}}>{{.Path}}{{if .Shared}} (shared){{end}}{{if .Total}} · {{.Total}}{{end}}</option>{{end}}
+      {{if and $m.ID (not $d.Folders)}}<option value="{{$m.FolderID}}|{{$m.FolderPath}}" selected>{{$m.FolderPath}}</option>{{end}}
+    </select></div>
+  <div class="field"><label for="wn">Name</label><input id="wn" type="text" name="name" value="{{$m.Name}}" placeholder="e.g. Abuse inbox"></div>
+  <div class="fields cols2">
+    <div><label for="we">Check every</label><select id="we" name="every">{{range $d.Every}}<option value="{{.}}"{{if eq . $m.EveryMinutes}} selected{{end}}>{{.}} minutes</option>{{end}}</select></div>
+    <div><label for="wp">New case priority</label><select id="wp" name="priority">{{range $d.Priorities}}<option value="{{.}}"{{if eq . $m.Priority}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
+  </div>
+  <div class="fields cols2">
+    <div><label for="wg">Group</label><select id="wg" name="group"><option value="0">None</option>{{range $d.Groups}}<option value="{{.ID}}"{{if eq .ID $m.GroupID}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+    <div><label for="wc">Add checklist</label><select id="wc" name="checklist"><option value="0">None</option>{{range $d.Checklists}}<option value="{{.ID}}"{{if eq .ID $m.ChecklistID}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+  </div>
+  <div class="field"><label for="wt">Tags</label><input id="wt" type="text" name="tags" value="{{$m.Tags}}" placeholder="Cases are also tagged watched-folder"></div>
+  <label class="check"><input type="checkbox" name="assign_owner"{{if $m.AssignOwner}} checked{{end}}> Assign new cases to {{if $m.ID}}{{$m.Owner}}{{else}}me{{end}} (otherwise they wait unassigned{{if $d.Groups}} in the group's queue{{end}})</label>
+  {{if not $m.ID}}<div class="field mt10"><label>Mail already in the folder</label>
+    <label class="check"><input type="radio" name="backfill" value="0" checked> Leave it; only new mail opens cases</label>
+    <label class="check"><input type="radio" name="backfill" value="7"> Also open cases for the last 7 days</label></div>{{end}}
+  <button class="btn primary mt12">{{if $m.ID}}Save{{else}}Start watching{{end}}</button>
+</form>
+{{end}}

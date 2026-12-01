@@ -1,0 +1,51 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}
+<div class="head"><div class="grow"><h1>Watched folders</h1><div class="sub">Each new message in a watched Bronkra folder opens a complaint case, saves the email in the case's conversation and copies its screenshots and documents to evidence. Replies in the same conversation join the existing case.</div></div>
+  {{if and $d.S.Enabled $d.Key}}<a class="btn primary" href="/mail-watches/new">Watch a folder</a>{{end}}</div>
+{{if not $d.S.Enabled}}<p class="notice">Company mail through Bronkra is turned off. An administrator can turn it on under Admin → Mail.</p>
+{{else if not $d.Key}}<p class="notice">Save your Bronkra key on your <a href="/account#bronkra">Account page</a> first. Watches use the key of the person who sets them up.</p>{{end}}
+<div class="grid main-side">
+  <div class="stack">
+    {{with $d.Open}}{{$m := .}}
+    <section class="card" id="open">
+      <h2>{{.Name}} {{if .Active}}<span class="chip ok plain">Watching</span>{{else}}<span class="chip closed">Paused</span>{{end}}<a class="right small" href="/mail-watches/new?id={{.ID}}">Edit</a></h2>
+      <dl class="kv small mt8">
+        <dt>Folder</dt><dd class="mono">{{.FolderPath}}</dd><dt>Key</dt><dd>{{.Owner}}'s</dd>
+        <dt>Checks</dt><dd>every {{.EveryMinutes}} minutes{{if .Active}} · next {{time .NextCheck}}{{end}}</dd>
+        <dt>Last check</dt><dd>{{if .LastCheck}}{{time .LastCheck}}{{else}}not yet{{end}}{{if .LastNote}}<div class="{{if .Failures}}warn-text{{else}}muted{{end}}">{{.LastNote}}</div>{{end}}</dd>
+        <dt>New cases</dt><dd>{{.Priority}} priority{{if .AssignOwner}}, assigned to {{.Owner}}{{else}}, unassigned{{end}}{{if .Tags}}, tagged {{.Tags}}{{end}}</dd>
+      </dl>
+      <div class="row-actions mt10">
+        {{if .Active}}<form method="post" action="/mail-watches">{{template "csrf" $u}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn sm" name="action" value="check">Check now</button></form>
+        <form method="post" action="/mail-watches">{{template "csrf" $u}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn sm ghost" name="action" value="pause">Pause</button></form>
+        {{else}}<form method="post" action="/mail-watches">{{template "csrf" $u}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn sm primary" name="action" value="resume">Resume</button></form>{{end}}
+        <form method="post" action="/mail-watches" data-confirm="Stop watching {{.FolderPath}}? Cases it opened are kept.">{{template "csrf" $u}}<input type="hidden" name="id" value="{{.ID}}"><button class="btn sm danger" name="action" value="delete">Stop watching</button></form>
+      </div>
+      <h3 class="mt14">Recent messages</h3>
+      <table class="small"><thead><tr><th>Message</th><th>Result</th><th class="hide-sm">When</th></tr></thead><tbody>
+      {{range .Recent}}<tr><td><b>{{short .Subject 80}}</b><div class="muted">{{.Sender}}</div></td>
+        <td>{{if .CaseRef}}<a href="/cases/{{.CaseRef}}?tab=correspondence">{{.CaseRef}}</a> {{end}}<span class="tag">{{if eq .Outcome "created"}}new case{{else if eq .Outcome "added"}}added to case{{else if eq .Outcome "duplicate"}}already in a case{{else}}{{.Outcome}}{{end}}</span>{{if .Note}}<div class="muted">{{.Note}}</div>{{end}}</td>
+        <td class="hide-sm nowrap">{{time .HandledAt}}</td></tr>
+      {{else}}<tr><td colspan="3" class="empty">Nothing handled yet.</td></tr>{{end}}
+      </tbody></table>
+    </section>
+    {{end}}
+    <section class="card flush">
+      <table><thead><tr><th>Watch</th><th>Folder</th><th class="hide-sm">Key</th><th>Status</th><th class="hide-sm">Cases (30 days)</th></tr></thead><tbody>
+      {{range $d.Watches}}<tr class="click"><td><a class="case-title" href="/mail-watches?open={{.ID}}#open">{{.Name}}</a></td><td class="small mono break">{{.FolderPath}}</td><td class="hide-sm">{{.Owner}}</td>
+        <td>{{if .Active}}<span class="chip ok plain">Watching</span>{{else}}<span class="chip closed">Paused</span>{{end}}{{if .Failures}} <span class="chip bad plain">failing</span>{{end}}</td><td class="hide-sm">{{.Created}}</td></tr>
+      {{else}}<tr><td colspan="5" class="empty">No folders are watched yet.</td></tr>{{end}}
+      </tbody></table>
+    </section>
+  </div>
+  <aside class="stack">
+    <section class="card"><h2>What gets copied</h2><ul class="list small">
+      <li><b>The email</b> goes into the case's conversation. Bronkra hands over up to 30,000 characters of a message's source; longer messages are saved shortened, with Bronkra's text view, and marked so.</li>
+      <li><b>Screenshots and documents</b> go to evidence with their SHA-256. From a complete message they're copied exactly. From a shortened one, pictures come through Bronkra's viewer (possibly resized, and labelled so) and small text files through its text reader; PDF and Word files are listed as not copied.</li>
+      <li><b>To fill the gaps</b>, upload the complete .eml under the case's Correspondence: it replaces the shortened copy and copies every attachment exactly.</li>
+      <li>Archives, programs and scripts stay inside the saved email.</li>
+      <li>Nothing in the mailbox changes: messages aren't moved or marked read.</li>
+    </ul></section>
+  </aside>
+</div>
+{{end}}

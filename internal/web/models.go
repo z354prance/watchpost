@@ -157,6 +157,7 @@ type FileRec struct {
 	Uploader    string
 	CreatedAt   time.Time
 	Duplicate   bool
+	SourceNote  string
 }
 
 type Lookup struct {

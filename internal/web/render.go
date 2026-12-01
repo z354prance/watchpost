@@ -209,7 +209,8 @@ func (a *App) funcs() template.FuncMap {
 			}
 			return string(r[:n]) + "…"
 		},
-		"list": func(v ...string) []string { return v },
+		"list":      func(v ...string) []string { return v },
+		"hasPrefix": strings.HasPrefix,
 		"hours": func(h *float64) string {
 			if h == nil {
 				return ""

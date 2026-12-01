@@ -27,8 +27,8 @@ func (a *App) filesAll(ctx context.Context, caseID int64) []FileRec {
 }
 
 func (a *App) fileList(ctx context.Context, caseID int64, all bool) []FileRec {
-	rows, err := a.db().QueryContext(ctx, `SELECT f.id, f.kind, f.name, f.content_type, f.size, f.sha256, f.description, `+who("u")+`, f.created_at,
-		(SELECT count(*) FROM files g WHERE g.case_id=f.case_id AND g.sha256=f.sha256) > 1
+	rows, err := a.db().QueryContext(ctx, `SELECT f.id, f.kind, f.name, f.content_type, f.size, f.sha256, f.description, CASE WHEN f.uploaded_by IS NULL AND f.source_note<>'' THEN 'Watchpost' ELSE `+who("u")+` END, f.created_at,
+		(SELECT count(*) FROM files g WHERE g.case_id=f.case_id AND g.sha256=f.sha256) > 1, f.source_note
 		FROM files f LEFT JOIN users u ON u.id=f.uploaded_by WHERE f.case_id=$1 AND ($2 OR f.kind<>'correspondence') ORDER BY f.created_at`, caseID, all)
 	if err != nil {
 		a.log.Print(err)
@@ -38,7 +38,7 @@ func (a *App) fileList(ctx context.Context, caseID int64, all bool) []FileRec {
 	var out []FileRec
 	for rows.Next() {
 		var f FileRec
-		rows.Scan(&f.ID, &f.Kind, &f.Name, &f.ContentType, &f.Size, &f.SHA256, &f.Description, &f.Uploader, &f.CreatedAt, &f.Duplicate)
+		rows.Scan(&f.ID, &f.Kind, &f.Name, &f.ContentType, &f.Size, &f.SHA256, &f.Description, &f.Uploader, &f.CreatedAt, &f.Duplicate, &f.SourceNote)
 		out = append(out, f)
 	}
 	return out
