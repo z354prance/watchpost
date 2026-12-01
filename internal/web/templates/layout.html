@@ -16,9 +16,8 @@
   <div class="wrap">
     <a class="brand" href="/" aria-label="Watchpost home"><img src="/static/logo.svg?v={{.Version}}" alt=""><span>Watchpost</span></a>
     <nav class="nav">
-      <a href="/" class="{{if eq .Section "home"}}on{{end}}">My work{{with .Counts}}{{if or .Mentions .Escalations .Reviews}}<span class="dot">{{add (add .Mentions .Escalations) .Reviews}}</span>{{end}}{{end}}</a>
+      <a href="/" class="{{if eq .Section "home"}}on{{end}}">My work{{with .Counts}}{{if or .Mentions .Escalations .Reviews}}<span class="dot">{{add (add .Mentions .Escalations) .Reviews}}</span>{{else if .Overdue}}<span class="dot bad">{{.Overdue}}</span>{{end}}{{end}}</a>
       <a href="/cases" class="{{if eq .Section "cases"}}on{{end}}">Cases</a>
-      <a href="/calendar" class="{{if eq .Section "calendar"}}on{{end}}">Calendar{{if .Counts.Overdue}}<span class="dot bad">{{.Counts.Overdue}}</span>{{end}}</a>
       <a href="/tools/report" class="{{if or (eq .Section "report") (eq .Section "tools") (eq .Section "indicators")}}on{{end}}">Tools</a>
       <a href="/library" class="{{if eq .Section "library"}}on{{end}}">Library</a>
       {{if .User.IsAdmin}}<a href="/admin" class="{{if eq .Section "admin"}}on{{end}}">Admin</a>{{end}}
@@ -30,6 +29,10 @@
         <input type="hidden" name="view" value="all">
       </form>
       <a class="btn primary" href="/cases/new">New case</a>
+      <form class="theme-switch" method="post" action="/account">{{template "csrf" .User}}<input type="hidden" name="section" value="theme"><input type="hidden" name="return" value="{{if .Path}}{{.Path}}{{else}}/{{end}}">
+        {{if eq .User.Theme "dark"}}<button type="submit" name="theme" value="light" aria-label="Switch to light mode" title="Switch to light mode"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg></button>
+        {{else}}<button type="submit" name="theme" value="dark" aria-label="Switch to dark mode" title="Switch to dark mode"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z"/></svg></button>{{end}}
+      </form>
       <a class="who" href="/account" title="Signed in as {{.User.Email}}">Account{{if .User.Away}} · away{{end}}</a>
       <form method="post" action="/auth/logout"><button class="signout" type="submit">Sign out</button></form>
     </div>

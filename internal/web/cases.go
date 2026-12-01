@@ -64,6 +64,12 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 	if p := q.Get("priority"); oneOf(p, priorities) {
 		where = append(where, "c.priority="+arg(p))
 	}
+	switch q.Get("due") {
+	case "overdue":
+		where = append(where, "c.status<>'closed' AND c.due_on < "+arg(a.today()))
+	case "today":
+		where = append(where, "c.due_on = "+arg(a.today()))
+	}
 	if g := formID(q.Get("group")); g > 0 {
 		where = append(where, "c.group_id="+arg(g))
 	}

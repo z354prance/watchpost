@@ -22,6 +22,7 @@ type Page struct {
 	Version  string
 	Data     map[string]any
 	Counts   NavCounts
+	Path     string // current page, for the theme switch to return to
 }
 
 type NavCounts struct {
@@ -56,6 +57,9 @@ func (a *App) renderCode(w http.ResponseWriter, r *http.Request, u *User, code i
 	}
 	if u != nil && r != nil {
 		p.Counts = a.navCounts(r.Context(), u)
+		if r.Method == http.MethodGet {
+			p.Path = r.URL.RequestURI()
+		}
 	}
 	var buf bytes.Buffer
 	if err := t.ExecuteTemplate(&buf, "layout.html", p); err != nil {
@@ -210,6 +214,7 @@ func (a *App) funcs() template.FuncMap {
 			return string(r[:n]) + "…"
 		},
 		"list":      func(v ...string) []string { return v },
+		"pair":      func(a, b any) []any { return []any{a, b} },
 		"hasPrefix": strings.HasPrefix,
 		"roleName":  func(r any) string { return reportRoleNames[fmt.Sprint(r)] },
 		"hours": func(h *float64) string {

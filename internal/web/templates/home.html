@@ -1,39 +1,83 @@
 {{define "content"}}
-{{$d := .Data}}
-<div class="head">
+{{$d := .Data}}{{$u := .User}}
+<div class="head mw-head">
   <div class="grow">
     <h1>My work</h1>
     <div class="sub">Everything that needs you, in one place.</div>
   </div>
+  <nav class="mw-jump" aria-label="Jump to">
+    <a href="/#needs-attention">Needs attention <span>{{len $d.AttentionRows}}</span></a>
+    <a href="/#waiting-on-reply">Waiting on reply <span>{{len $d.WaitingRows}}</span></a>
+    <a href="/#my-cases">Mine <span>{{$d.Stats.Mine}}</span></a>
+    <a href="/#unassigned-cases">Unassigned <span>{{$d.Stats.Unassigned}}</span></a>
+  </nav>
 </div>
+{{template "myworktabs" $d}}
 
-{{if .User.Away}}<p class="notice info mb14">You're marked as away until {{.User.Away}}. <a href="/account">Change</a></p>{{end}}
-<div class="stats">
-  <a class="stat" href="/cases?view=mine"><b>{{$d.Stats.Mine}}</b><span>Assigned to me</span></a>
-  <a class="stat" href="/cases?view=active"><b>{{$d.Stats.Open}}</b><span>Open cases</span></a>
-  <a class="stat{{if $d.Stats.Unassigned}} alert{{end}}" href="/cases?view=unassigned"><b>{{$d.Stats.Unassigned}}</b><span>Unassigned</span></a>
-  <a class="stat{{if $d.Stats.Overdue}} alert{{end}}" href="/cases?view=active"><b>{{$d.Stats.Overdue}}</b><span>Past due date</span></a>
-  <a class="stat{{if $d.Stats.Urgent}} alert{{end}}" href="/cases?view=active&priority=urgent"><b>{{$d.Stats.Urgent}}</b><span>Urgent</span></a>
-</div>
+{{if $u.Away}}<p class="notice info mb14">You're marked as away until {{$u.Away}}. <a href="/account">Change</a></p>{{end}}
 
-<div class="grid main-side">
-  <div class="stack">
-    {{if or $d.Mentions $d.Escalations $d.DueFollowups $d.Reviews}}
-    <section class="card">
-      <h2>Needs attention</h2>
+<div class="mw-layout">
+  <div class="mw-queues">
+  {{if eq $d.View "overview"}}
+    <section class="card mw-panel" id="needs-attention">
+      <div class="mw-panel-head"><div><h2>Needs attention</h2><div class="mw-panel-sub">Your cases and unassigned work · overdue, urgent or due today</div></div></div>
+      {{if $d.AttentionRows}}<div class="mw-rows">{{range $d.AttentionRows}}{{template "mwrow" (pair . $u)}}{{end}}</div>
+      {{else}}<p class="mw-empty">No urgent or due work in your queues.</p>{{end}}
+      {{if $d.DueFollowups}}
+      <h3 class="mw-subhead">Follow-ups due this week</h3>
+      <ul class="list">
+        {{range $d.DueFollowups}}
+        <li>
+          <div class="item-head">
+            {{if overdue .DueOn}}<span class="chip bad">Overdue</span>{{else if dueToday .DueOn}}<span class="chip waiting">Today</span>{{else}}<span class="chip plain">{{.DueOn}}</span>{{end}}
+            <a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b> · {{.CaseTitle}}</a>
+            <form class="right" method="post" action="/cases/{{.CaseRef}}/followups/{{.ID}}/done">{{template "csrf" $u}}<input type="hidden" name="return" value="/"><button class="btn sm">Done</button></form>
+          </div>
+          <div>{{.Title}} <span class="tiny">due {{.DueOn}}</span></div>
+        </li>
+        {{end}}
+      </ul>
+      {{end}}
+    </section>
+
+    {{if $d.WaitingRows}}
+    <section class="card mw-panel" id="waiting-on-reply">
+      <div class="mw-panel-head"><div><h2>Waiting on reply</h2><div class="mw-panel-sub">Your cases waiting on a provider or reporter · oldest first</div></div></div>
+      <div class="mw-rows">{{range $d.WaitingRows}}{{template "mwrow" (pair . $u)}}{{end}}</div>
+    </section>
+    {{end}}
+
+    <section class="card mw-panel" id="my-cases">
+      <div class="mw-panel-head"><div><h2>My assigned cases</h2><div class="mw-panel-sub">Most urgent first · nearest due dates first</div></div><a href="/cases?view=mine">View all</a></div>
+      {{if $d.MyRows}}<div class="mw-rows">{{range $d.MyRows}}{{template "mwrow" (pair . $u)}}{{end}}</div>
+      {{else}}<p class="mw-empty">Nothing assigned to you.</p>{{end}}
+    </section>
+
+    {{if $d.GroupQueue}}
+    <section class="card mw-panel">
+      <div class="mw-panel-head"><div><h2>Your groups' queue</h2><div class="mw-panel-sub">Unassigned cases in groups you belong to</div></div><a href="/cases?view=mygroups">View all</a></div>
+      <ul class="list">{{range $d.GroupQueue}}<li><div class="item-head"><a class="case-title" href="/cases/{{.Ref}}">{{.Title}}</a><span class="ref">{{.Ref}}</span>
+        <form class="right" method="post" action="/cases/{{.Ref}}/claim">{{template "csrf" $u}}<input type="hidden" name="return" value="/"><button class="btn sm">Claim case</button></form></div></li>{{end}}</ul>
+    </section>
+    {{end}}
+
+    <section class="card mw-panel" id="unassigned-cases">
+      <div class="mw-panel-head"><div><h2>Unassigned cases</h2><div class="mw-panel-sub">Available for an investigator to claim</div></div><a href="/cases?view=unassigned">View all</a></div>
+      {{if $d.UnassignedRows}}<div class="mw-rows">{{range $d.UnassignedRows}}{{template "mwrow" (pair . $u)}}{{end}}</div>
+      {{else}}<p class="mw-empty">Every open case has an owner.</p>{{end}}
+    </section>
+
+  {{else if eq $d.View "inbox"}}
+    <section class="card mw-panel">
+      <div class="mw-panel-head"><div><h2>Inbox</h2><div class="mw-panel-sub">Mentions and review requests for you</div></div>
+        {{if $d.Mentions}}<form method="post" action="/mentions/read">{{template "csrf" $u}}<button class="linkbtn small">Mark all mentions read</button></form>{{end}}</div>
+      {{if or $d.Mentions $d.Reviews}}
       <ul class="list">
         {{range $d.Reviews}}
         <li>
           <div class="item-head"><span class="chip waiting">Review</span><a href="/cases/{{.CaseRef}}?tab=decisions"><b>{{.CaseRef}}</b> · {{.CaseTitle}}</a><span class="tiny right">{{ago .CreatedAt}}</span></div>
           <div class="small muted">{{.RequestedBy}} asked you to review a {{.Category}} decision</div>
           <div>{{short .Rationale 200}}</div>
-        </li>
-        {{end}}
-        {{range $d.Escalations}}
-        <li>
-          <div class="item-head"><span class="chip urgent">Escalation</span><a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b> · {{.CaseTitle}}</a><span class="tiny right">{{ago .CreatedAt}}</span></div>
-          <div class="small muted">{{.RaisedBy}} → {{if .To}}{{.To}}{{else}}administrators{{end}}</div>
-          <div>{{.Reason}}</div>
         </li>
         {{end}}
         {{range $d.Mentions}}
@@ -43,67 +87,62 @@
           <div class="body pre">{{short .Body 280}}</div>
         </li>
         {{end}}
-        {{range $d.DueFollowups}}
-        <li>
-          <div class="item-head">
-            {{if overdue .DueOn}}<span class="chip bad">Overdue</span>{{else if dueToday .DueOn}}<span class="chip waiting">Today</span>{{else}}<span class="chip plain">{{.DueOn}}</span>{{end}}
-            <a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b> · {{.CaseTitle}}</a>
-            <form class="right" method="post" action="/cases/{{.CaseRef}}/followups/{{.ID}}/done">{{template "csrf" $.User}}<input type="hidden" name="return" value="/"><button class="btn sm">Done</button></form>
-          </div>
-          <div>{{.Title}} <span class="tiny">due {{.DueOn}}</span></div>
-        </li>
-        {{end}}
       </ul>
-      {{if $d.Mentions}}<form class="mt12" method="post" action="/mentions/read">{{template "csrf" $.User}}<button class="linkbtn small">Mark all mentions read</button></form>{{end}}
+      {{else}}<p class="mw-empty">No unread alerts.</p>{{end}}
     </section>
-    {{end}}
 
-    <section class="card flush">
-      <h2>My cases <a class="right small" href="/cases?view=mine">View all</a></h2>
-      <div class="mt12">
-      {{if $d.MyCases}}{{template "casetable" $d.MyCases}}{{else}}<p class="empty u1">Nothing assigned to you. Take an unassigned case to get started.</p>{{end}}
-      </div>
-    </section>
-  </div>
-
-  <aside class="stack">
-    {{if $d.GroupQueue}}
-    <section class="card">
-      <h2>Your groups' queue <a class="right small" href="/cases?view=mygroups">All</a></h2>
-      <ul class="list">{{range $d.GroupQueue}}<li><div class="item-head"><a class="case-title" href="/cases/{{.Ref}}">{{.Title}}</a></div>
-        <div class="item-head small"><span class="ref">{{.Ref}}</span><span class="chip {{.Priority}}">{{title .Priority}}</span>
-          <form class="right" method="post" action="/cases/{{.Ref}}/claim">{{template "csrf" $.User}}<input type="hidden" name="return" value="/"><button class="btn sm">Take it</button></form></div></li>{{end}}</ul>
-    </section>
-    {{end}}
-    <section class="card">
-      <h2>Unassigned <a class="right small" href="/cases?view=unassigned">All</a></h2>
-      {{if $d.Unassigned}}
+  {{else if eq $d.View "escalations"}}
+    <section class="card mw-panel">
+      <div class="mw-panel-head"><div><h2>Escalations</h2><div class="mw-panel-sub">Open escalations you raised or that are waiting on you</div></div></div>
+      {{if $d.Escalations}}
       <ul class="list">
-        {{range $d.Unassigned}}
+        {{range $d.Escalations}}
         <li>
-          <div class="item-head"><a class="case-title" href="/cases/{{.Ref}}">{{.Title}}</a></div>
-          <div class="item-head small"><span class="ref">{{.Ref}}</span><span class="chip {{.Priority}}">{{title .Priority}}</span><span class="tiny">{{ago .CreatedAt}}</span>
-            <form class="right" method="post" action="/cases/{{.Ref}}/claim">{{template "csrf" $.User}}<input type="hidden" name="return" value="/"><button class="btn sm">Take it</button></form></div>
+          <div class="item-head"><span class="chip urgent">Escalation</span><a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b> · {{.CaseTitle}}</a><span class="tiny right">{{ago .CreatedAt}}</span></div>
+          <div class="small muted">{{.RaisedBy}} → {{if .To}}{{.To}}{{else}}administrators{{end}}</div>
+          <div>{{.Reason}}</div>
         </li>
         {{end}}
       </ul>
-      {{else}}<p class="empty">Every open case has an owner.</p>{{end}}
+      {{else}}<p class="mw-empty">No open escalations.</p>{{end}}
     </section>
 
-    <section class="card">
-      <h2>Watched cases</h2>
+  {{else if eq $d.View "following"}}
+    <section class="card mw-panel">
+      <div class="mw-panel-head"><div><h2>Following</h2><div class="mw-panel-sub">What others did on cases you watch · last 14 days</div></div></div>
       {{if $d.Watch}}
       <ul class="list">
         {{range $d.Watch}}
-        <li class="small">
-          <div><a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b></a> · {{.Actor}} {{.Action}}</div>
-          {{if .Detail}}<div class="muted">{{short .Detail 120}}</div>{{end}}
+        <li>
+          <div><a href="/cases/{{.CaseRef}}"><b>{{.CaseRef}}</b> · {{.CaseTitle}}</a></div>
+          <div class="small">{{.Actor}} {{.Action}}{{if .Detail}}: <span class="muted">{{short .Detail 160}}</span>{{end}}</div>
           <div class="tiny"><time datetime="{{iso .At}}">{{ago .At}}</time></div>
         </li>
         {{end}}
       </ul>
-      {{else}}<p class="empty">No recent activity from others on cases you watch.</p>{{end}}
+      {{else}}<p class="mw-empty">No recent activity from others on cases you watch.</p>{{end}}
     </section>
+  {{end}}
+  </div>
+
+  <aside class="card mw-summary" aria-label="Case summary">
+    <h2>At a glance</h2>
+    <nav class="mw-stats" aria-label="Case filters">
+      <a class="mw-overdue" href="/cases?view=active&amp;due=overdue"><span>Overdue</span><strong>{{$d.Stats.Overdue}}</strong></a>
+      <a href="/cases?view=unassigned"><span>Unassigned</span><strong>{{$d.Stats.Unassigned}}</strong></a>
+      <a href="/cases?view=mine"><span>Assigned to me</span><strong>{{$d.Stats.Mine}}</strong></a>
+      <a href="/cases?view=active&amp;priority=urgent"><span>Urgent</span><strong>{{$d.Stats.Urgent}}</strong></a>
+    </nav>
+    <h2 class="mw-side-head">Your inbox</h2>
+    <p class="small muted">{{if $d.InboxCount}}{{$d.InboxCount}} unread alert{{if ne $d.InboxCount 1}}s{{end}}{{else}}No unread alerts{{end}}{{if $d.EscalationCount}} · {{$d.EscalationCount}} open escalation{{if ne $d.EscalationCount 1}}s{{end}}{{end}}</p>
+    <a class="mw-link" href="/?view=inbox">Open inbox</a>
+    <div class="mw-agenda">
+      <h2 class="mw-side-head">Agenda <a href="/calendar" aria-label="Open calendar">↗</a></h2>
+      <p class="small"><b>{{$d.Agenda.Overdue}} overdue · {{$d.Agenda.Today}} today</b></p>
+      <p class="small muted">{{$d.Agenda.Upcoming}} upcoming · next 7 days</p>
+      {{if not $d.DueFollowups}}<p class="small muted">No scheduled work for your cases.</p>{{end}}
+      <a class="mw-link" href="/calendar">Open calendar</a>
+    </div>
   </aside>
 </div>
 {{end}}

@@ -63,6 +63,31 @@
   <p class="tiny">Passive lookup: DNS and RDAP only. The site isn't visited, so website redirects aren't followed. Contacts are shown for copying; nothing is sent.</p>
 {{end}}
 
+{{define "myworktabs"}}
+<nav class="mw-tabs" aria-label="My work sections">
+  <a href="/" class="{{if eq .View "overview"}}on{{end}}">Overview</a>
+  <a href="/?view=inbox" class="{{if eq .View "inbox"}}on{{end}}">Inbox{{if .InboxCount}} <span class="tab-count">{{.InboxCount}}</span>{{end}}</a>
+  <a href="/?view=escalations" class="{{if eq .View "escalations"}}on{{end}}">Escalations{{if .EscalationCount}} <span class="tab-count">{{.EscalationCount}}</span>{{end}}</a>
+  <a href="/?view=following" class="{{if eq .View "following"}}on{{end}}">Following</a>
+  <a href="/calendar" class="{{if eq .View "calendar"}}on{{end}}">Calendar</a>
+</nav>
+{{end}}
+
+{{define "mwrow"}}{{$r := index . 0}}{{$u := index . 1}}
+<article class="mw-row priority-{{$r.Priority}}{{if overdue $r.DueOn}} is-overdue{{end}}{{if $r.Claim}} claimable{{end}}">
+  <a class="mw-row-main" href="/cases/{{$r.Ref}}">
+    <span class="priority-tag priority-{{$r.Priority}}"><i aria-hidden="true"></i>{{title $r.Priority}}</span>
+    <span class="mw-row-id"><strong title="{{$r.Title}}">{{$r.Title}}</strong>
+      <span class="mw-row-sec"><span class="mono">{{$r.Ref}}</span>{{with $r.Target}} · <span class="mono">{{.}}</span>{{end}}{{range $r.Tags}} · {{.}}{{end}}</span>
+      <span class="mw-row-standing">{{with $r.LastSent}}Report sent {{ago .}}{{else}}No report sent yet{{end}}</span></span>
+    {{if not $r.Claim}}<span class="mw-row-who">{{$r.Assignee}}</span>{{end}}
+    <span class="mw-row-due{{if overdue $r.DueOn}} overdue{{else if dueToday $r.DueOn}} due-today{{end}}">{{if $r.DueOn}}{{if overdue $r.DueOn}}Overdue · {{else if dueToday $r.DueOn}}Due today · {{else}}Due {{end}}{{$r.DueOn}}{{else}}No due date{{end}}</span>
+    <span class="chip plain mw-row-status">{{title $r.Status}}</span>
+  </a>
+  {{if $r.Claim}}<form method="post" action="/cases/{{$r.Ref}}/claim">{{template "csrf" $u}}<input type="hidden" name="return" value="/"><button class="btn sm">Claim case</button></form>{{end}}
+</article>
+{{end}}
+
 {{define "toolsnav"}}
 <nav class="tabs" aria-label="Tools">
   <a href="/tools/report" class="{{if eq . "report"}}on{{end}}">Where to report</a>

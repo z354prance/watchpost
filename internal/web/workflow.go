@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"net/http"
 	"time"
+
+	"github.com/lib/pq"
 )
 
 func (a *App) followups(ctx context.Context, where string, args ...any) []Followup {
@@ -147,6 +149,13 @@ type MentionItem struct {
 	CreatedAt time.Time
 }
 
+// HomeRow is one case in a My work queue.
+type HomeRow struct {
+	Case
+	LastSent *time.Time
+	Claim    bool
+}
+
 type WatchItem struct {
 	CaseRef   string
 	CaseTitle string
@@ -199,6 +208,64 @@ func (a *App) myWork(w http.ResponseWriter, r *http.Request, u *User) {
 	data["GroupQueue"], _ = a.queryCases(ctx, ` WHERE c.status<>'closed' AND c.assignee_id IS NULL AND c.group_id IN (SELECT group_id FROM group_members WHERE user_id=$1)
 		ORDER BY c.created_at LIMIT 20`, u.ID)
 	data["Away"] = a.awayMap(ctx)
+
+	// AbuseDesk-style queues: case rows with priority bars and report status.
+	attention, _ := a.queryCases(ctx, ` WHERE c.status<>'closed' AND (c.assignee_id=$1 OR c.assignee_id IS NULL)
+		AND (c.priority='urgent' OR (c.due_on IS NOT NULL AND c.due_on <= $2))
+		ORDER BY c.due_on NULLS LAST, CASE c.priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 ELSE 2 END LIMIT 30`, u.ID, today)
+	waiting, _ := a.queryCases(ctx, ` WHERE c.status='waiting' AND c.assignee_id=$1 ORDER BY c.updated_at LIMIT 30`, u.ID)
+	ids := []int64{}
+	for _, l := range [][]*Case{attention, waiting, myCases, unassigned} {
+		for _, c := range l {
+			ids = append(ids, c.ID)
+		}
+	}
+	sent := map[int64]time.Time{}
+	if rows, err := a.db().QueryContext(ctx, `SELECT case_id, max(sent_at) FROM letters WHERE status='sent' AND case_id = ANY($1) GROUP BY case_id`, pq.Array(ids)); err == nil {
+		for rows.Next() {
+			var id int64
+			var t time.Time
+			if rows.Scan(&id, &t) == nil {
+				sent[id] = t
+			}
+		}
+		rows.Close()
+	}
+	toRows := func(cs []*Case) []HomeRow {
+		out := make([]HomeRow, 0, len(cs))
+		for _, c := range cs {
+			hr := HomeRow{Case: *c, Claim: c.AssigneeID == 0}
+			if t, ok := sent[c.ID]; ok {
+				hr.LastSent = &t
+			}
+			out = append(out, hr)
+		}
+		return out
+	}
+	data["AttentionRows"] = toRows(attention)
+	data["WaitingRows"] = toRows(waiting)
+	data["MyRows"] = toRows(myCases)
+	data["UnassignedRows"] = toRows(unassigned)
+	var agenda struct{ Overdue, Today, Upcoming int }
+	for _, f := range data["DueFollowups"].([]Followup) {
+		switch {
+		case f.DueOn < today:
+			agenda.Overdue++
+		case f.DueOn == today:
+			agenda.Today++
+		default:
+			agenda.Upcoming++
+		}
+	}
+	data["Agenda"] = agenda
+	data["InboxCount"] = len(mentions) + len(data["Reviews"].([]Review))
+	data["EscalationCount"] = len(data["Escalations"].([]Escalation))
+	data["WatchCount"] = len(watch)
+	view := r.URL.Query().Get("view")
+	if !oneOf(view, []string{"inbox", "escalations", "following"}) {
+		view = "overview"
+	}
+	data["View"] = view
 
 	var stats struct{ Open, Mine, Unassigned, Overdue, Urgent int }
 	a.db().QueryRowContext(ctx, `SELECT
@@ -276,7 +343,7 @@ func (a *App) calendar(w http.ResponseWriter, r *http.Request, u *User) {
 	if !mine {
 		who = "all"
 	}
-	a.render(w, r, u, "calendar", "Calendar", map[string]any{"Section": "calendar", "Weeks": weeks, "Month": month.Format("January 2006"),
+	a.render(w, r, u, "calendar", "Calendar", map[string]any{"Section": "home", "View": "calendar", "Weeks": weeks, "Month": month.Format("January 2006"),
 		"Prev": month.AddDate(0, -1, 0).Format("2006-01"), "Next": month.AddDate(0, 1, 0).Format("2006-01"), "This": now.Format("2006-01"),
 		"Cur": month.Format("2006-01"), "Who": who, "Overdue": overdue})
 }

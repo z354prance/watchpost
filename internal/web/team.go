@@ -112,7 +112,9 @@ func (a *App) accountSave(w http.ResponseWriter, r *http.Request, u *User) {
 		if oneOf(th, []string{"system", "light", "dark"}) {
 			a.db().ExecContext(ctx, `UPDATE users SET theme=$1 WHERE id=$2`, th, u.ID)
 		}
-		flash(w, "Appearance saved.")
+		if r.FormValue("return") == "" { // the header switch reloads quietly
+			flash(w, "Appearance saved.")
+		}
 	case "away":
 		until := r.FormValue("away_until")
 		if r.FormValue("clear") == "1" || until == "" {
@@ -131,7 +133,7 @@ func (a *App) accountSave(w http.ResponseWriter, r *http.Request, u *User) {
 	case "ai":
 		a.saveUserAI(w, r, u)
 	}
-	http.Redirect(w, r, "/account", http.StatusSeeOther)
+	back(w, r, "/account")
 }
 
 // Away status is shown wherever people are chosen.
