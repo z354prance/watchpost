@@ -18,7 +18,7 @@
     <nav class="nav">
       <a href="/" class="{{if eq .Section "home"}}on{{end}}">My work{{with .Counts}}{{if or .Mentions .Escalations .Reviews}}<span class="dot">{{add (add .Mentions .Escalations) .Reviews}}</span>{{else if .Overdue}}<span class="dot bad">{{.Overdue}}</span>{{end}}{{end}}</a>
       <a href="/cases" class="{{if eq .Section "cases"}}on{{end}}">Cases</a>
-      <a href="/tools/report" class="{{if or (eq .Section "report") (eq .Section "tools") (eq .Section "indicators")}}on{{end}}">Tools</a>
+      <a href="/tools/report" class="{{if or (eq .Section "report") (eq .Section "tools") (eq .Section "indicators") (eq .Section "watches")}}on{{end}}">Tools</a>
       <a href="/library" class="{{if eq .Section "library"}}on{{end}}">Library</a>
       {{if .User.IsAdmin}}<a href="/admin" class="{{if eq .Section "admin"}}on{{end}}">Admin</a>{{end}}
     </nav>

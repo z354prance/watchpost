@@ -1,8 +1,9 @@
 {{define "content"}}
 {{$d := .Data}}{{$u := .User}}
-<div class="head"><div class="grow"><h1>Watched folders</h1><div class="sub">Watch one folder per address: abuse and compliance inboxes for each brand. Each new message in a watched Bronkra folder opens a complaint case, saves the email in the case's conversation and copies its screenshots and documents to evidence. Replies in the same conversation join the existing case.</div></div>
+<div class="head"><div class="grow"><h1>Watched folders</h1><div class="sub">Anyone can watch the Bronkra folders they can read with their own key; administrators see and manage everyone's. Watch one folder per address: abuse and compliance inboxes for each brand. Each new message in a watched Bronkra folder opens a complaint case, saves the email in the case's conversation and copies its screenshots and documents to evidence. Replies in the same conversation join the existing case.</div></div>
   {{if and $d.S.Enabled $d.Key}}<a class="btn primary" href="/mail-watches/new">Watch a folder</a>{{end}}</div>
-{{if not $d.S.Enabled}}<p class="notice">Company mail through Bronkra is turned off. An administrator can turn it on under Admin → Mail.</p>
+{{template "toolsnav" "watches"}}
+{{if not $d.S.Enabled}}<p class="notice">Company mail through Bronkra is turned off.{{if $u.IsAdmin}} Turn it on under <a href="/admin/mail">Admin → Mail</a>.{{else}} Ask an administrator to turn it on under Admin → Mail.{{end}}</p>
 {{else if not $d.Key}}<p class="notice">Save your Bronkra key on your <a href="/account#bronkra">Account page</a> first. Watches use the key of the person who sets them up.</p>{{end}}
 <div class="grid main-side">
   <div class="stack">

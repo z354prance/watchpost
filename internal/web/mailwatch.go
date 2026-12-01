@@ -287,7 +287,7 @@ func (a *App) mailWatchesPage(w http.ResponseWriter, r *http.Request, u *User) {
 	if u.IsAdmin() {
 		owner = 0
 	}
-	data := map[string]any{"Section": "cases", "Watches": a.mailWatches(ctx, owner), "S": a.mailSettings(ctx), "Key": a.mailKeyInfo(ctx, u.ID)}
+	data := map[string]any{"Section": "watches", "Watches": a.mailWatches(ctx, owner), "S": a.mailSettings(ctx), "Key": a.mailKeyInfo(ctx, u.ID)}
 	if id := formID(r.URL.Query().Get("open")); id > 0 {
 		if m := a.mailWatch(ctx, id); canManageWatch(u, m) {
 			data["Open"] = m
@@ -299,7 +299,7 @@ func (a *App) mailWatchesPage(w http.ResponseWriter, r *http.Request, u *User) {
 // mailWatchForm lists the creator's folders live from Bronkra.
 func (a *App) mailWatchForm(w http.ResponseWriter, r *http.Request, u *User) {
 	ctx := r.Context()
-	data := map[string]any{"Section": "cases", "Priorities": priorities, "Groups": a.groups(ctx), "Checklists": a.checklistTemplates(ctx, true),
+	data := map[string]any{"Section": "watches", "Priorities": priorities, "Groups": a.groups(ctx), "Checklists": a.checklistTemplates(ctx, true),
 		"Every": []int{5, 15, 30, 60}, "InboxKinds": inboxKinds, "Letterheads": a.letterheads(ctx, true)}
 	edit := &MailWatch{EveryMinutes: 15, Priority: "normal", Active: true, OwnerID: u.ID, InboxKind: "abuse"}
 	if id := formID(r.URL.Query().Get("id")); id > 0 {
