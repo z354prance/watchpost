@@ -212,6 +212,7 @@ type MailWatch struct {
 	Address      string
 	InboxKind    string
 	LetterheadID int64
+	Subfolders   bool
 	Recent       []FolderItem
 }
 
@@ -223,7 +224,7 @@ type FolderItem struct {
 var watchCols = `w.id, w.name, w.owner_id, ` + who("u") + `, w.folder_id, w.folder_path, w.every_minutes, w.priority, COALESCE(w.group_id,0), w.assign_owner,
 	w.tags, COALESCE(w.checklist_id,0), w.start_after, w.active, w.next_check, w.last_check, w.last_note, w.failures, w.created_at,
 	(SELECT count(*) FROM mail_watch_items i WHERE i.watch_id=w.id AND i.outcome='created' AND i.handled_at > now() - interval '30 days'),
-	w.address, w.inbox_kind, COALESCE(w.letterhead_id,0)`
+	w.address, w.inbox_kind, COALESCE(w.letterhead_id,0), w.include_subfolders`
 
 func (m *MailWatch) InboxLabel() string {
 	return map[string]string{"abuse": "Abuse inbox", "compliance": "Compliance inbox", "other": "Inbox"}[m.InboxKind]
@@ -236,7 +237,7 @@ func scanWatch(sc interface{ Scan(...any) error }) (MailWatch, error) {
 	var last sql.NullTime
 	err := sc.Scan(&m.ID, &m.Name, &m.OwnerID, &m.Owner, &m.FolderID, &m.FolderPath, &m.EveryMinutes, &m.Priority, &m.GroupID, &m.AssignOwner,
 		&m.Tags, &m.ChecklistID, &m.StartAfter, &m.Active, &m.NextCheck, &last, &m.LastNote, &m.Failures, &m.CreatedAt, &m.Created,
-		&m.Address, &m.InboxKind, &m.LetterheadID)
+		&m.Address, &m.InboxKind, &m.LetterheadID, &m.Subfolders)
 	m.LastCheck = nullTime(last)
 	return m, err
 }
@@ -318,7 +319,14 @@ func (a *App) mailWatchForm(w http.ResponseWriter, r *http.Request, u *User) {
 		defer cancel()
 		var folders []bronkra.Folder
 		folders, err = client.Folders(cctx)
-		sort.Slice(folders, func(i, j int) bool { return strings.ToLower(folders[i].Path) < strings.ToLower(folders[j].Path) })
+		// Each mailbox's folders together, parents before the folders inside them.
+		sort.SliceStable(folders, func(i, j int) bool {
+			oi, oj := strings.ToLower(folders[i].Owner), strings.ToLower(folders[j].Owner)
+			if oi != oj {
+				return oi < oj
+			}
+			return strings.ToLower(folders[i].Path) < strings.ToLower(folders[j].Path)
+		})
 		data["Folders"] = folders
 	}
 	if err != nil {
@@ -409,11 +417,12 @@ func (a *App) mailWatchSave(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 	}
 	args := []any{name, owner, clip(folderID, 200), clip(folderPath, 500), every, prio, nullID(formID(r.FormValue("group"))), r.FormValue("assign_owner") == "on",
-		strings.Join(tags, ","), nullID(formID(r.FormValue("checklist"))), address, inboxKind, nullID(formID(r.FormValue("letterhead")))}
+		strings.Join(tags, ","), nullID(formID(r.FormValue("checklist"))), address, inboxKind, nullID(formID(r.FormValue("letterhead"))),
+		r.FormValue("subfolders") == "on"}
 	if id > 0 {
 		args = append(args, id)
 		_, err := a.db().ExecContext(ctx, `UPDATE mail_watches SET name=$1, owner_id=$2, folder_id=$3, folder_path=$4, every_minutes=$5, priority=$6, group_id=$7,
-			assign_owner=$8, tags=$9, checklist_id=$10, address=$11, inbox_kind=$12, letterhead_id=$13, next_check=now() WHERE id=$14`, args...)
+			assign_owner=$8, tags=$9, checklist_id=$10, address=$11, inbox_kind=$12, letterhead_id=$13, include_subfolders=$14, next_check=now() WHERE id=$15`, args...)
 		if err != nil {
 			a.fail(w, err)
 			return
@@ -427,8 +436,8 @@ func (a *App) mailWatchSave(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 		args = append(args, start, u.ID)
 		if err := a.db().QueryRowContext(ctx, `INSERT INTO mail_watches (name, owner_id, folder_id, folder_path, every_minutes, priority, group_id, assign_owner, tags, checklist_id,
-			address, inbox_kind, letterhead_id, start_after, created_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`, args...).Scan(&id); err != nil {
+			address, inbox_kind, letterhead_id, include_subfolders, start_after, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`, args...).Scan(&id); err != nil {
 			a.fail(w, err)
 			return
 		}
@@ -535,7 +544,7 @@ func (a *App) runWatch(ctx context.Context, m *MailWatch) (string, bool) {
 	var fresh []bronkra.Found
 	for offset := 0; offset >= 0 && calls < 10; {
 		calls++
-		page, next, err := client.InFolder(ctx, m.FolderID, query, offset, 50)
+		page, next, err := client.InFolder(ctx, m.FolderID, query, m.Subfolders, offset, 50)
 		if err != nil {
 			return "Not checked: " + err.Error(), true
 		}
@@ -653,7 +662,21 @@ func (a *App) importWatched(ctx context.Context, m *MailWatch, client *bronkra.C
 	// Part of a conversation already in a case: add it there.
 	var caseID int64
 	outcome := "created"
-	if ids := append([]string{an.InReplyTo}, an.References...); len(ids) > 0 {
+	// Bounces and other mail delivery notices only matter when they're about a
+	// message sent from a case; everything else from a mail system is ignored.
+	if dn := investigate.CheckDeliveryNotice(raw); dn.IsNotice {
+		var ref string
+		if len(dn.About) > 0 {
+			db.QueryRowContext(ctx, `SELECT e.case_id, c.ref FROM emails e JOIN cases c ON c.id=e.case_id
+				WHERE e.direction='sent' AND e.message_id = ANY($1) ORDER BY e.id DESC LIMIT 1`, pqArray(dn.About)).Scan(&caseID, &ref)
+		}
+		if caseID == 0 {
+			record("skipped", "Mail delivery notice ("+dn.Reason+") ignored: it isn't about a message sent from a case", msgID, subject, an.From, 0)
+			return "skipped", nil
+		}
+		outcome = "added"
+		a.event(ctx, caseID, 0, "delivery notice", subject+" ("+dn.Reason+")")
+	} else if ids := append([]string{an.InReplyTo}, an.References...); len(ids) > 0 {
 		var clean []string
 		for _, x := range ids {
 			if x = strings.TrimSpace(x); x != "" {

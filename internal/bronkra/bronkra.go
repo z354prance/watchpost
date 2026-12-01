@@ -196,7 +196,7 @@ func (c *Client) do(ctx context.Context, method, path string, body any) (json.Ra
 // readOnlyTools are the only tools Watchpost calls. Anything else is refused
 // here, so no code path can change a mailbox.
 var readOnlyTools = map[string]bool{"mail_search": true, "mail_original": true, "mail_get_message": true,
-	"mail_list_folders": true, "mail_get_attachment_text": true, "pictures_view": true}
+	"mail_list_folders": true, "folders_list": true, "mail_get_attachment_text": true, "pictures_view": true}
 
 // Image is a picture returned next to a tool result.
 type Image struct {
@@ -338,14 +338,44 @@ func (c *Client) Text(ctx context.Context, id string) (string, error) {
 // Folder is a mail folder, including shared mounts.
 type Folder struct {
 	ID, Path, Name string
+	ParentID       string
 	Owner          string // the shared mailbox's address, for shared mounts
 	Total          int
 	Shared         bool
 }
 
-// Folders lists mail folders (up to 500, in pages of 50).
+func parseFolder(o map[string]any) (Folder, bool) {
+	id := firstString(o, "id", "folderId")
+	if !idPattern.MatchString(id) {
+		return Folder{}, false
+	}
+	f := Folder{ID: id, Name: firstString(o, "name"), Path: firstString(o, "path", "absFolderPath", "folderPath"), ParentID: firstString(o, "parentId", "parent", "l")}
+	if f.Path == "" {
+		f.Path = f.Name
+	}
+	if n, ok := o["total"].(float64); ok {
+		f.Total = int(n)
+	} else if n, ok := o["count"].(float64); ok {
+		f.Total = int(n)
+	}
+	if b, ok := o["shared"].(bool); ok {
+		f.Shared = b
+	} else if firstString(o, "ownerEmail", "owner", "mountOwner") != "" || strings.Contains(id, ":") {
+		f.Shared = true
+	}
+	if owner := firstString(o, "ownerEmail", "owner", "mountOwner", "mailbox"); ValidAddress(owner) {
+		f.Owner = owner
+	}
+	return f, true
+}
+
+// Folders lists mail folders (up to 500 of each kind, in pages of 50):
+// mail_list_folders for the account's own tree and shared mounts, then
+// folders_list for the folders inside shared mailboxes, which the first
+// doesn't show. If folders_list isn't available the first list is used alone.
 func (c *Client) Folders(ctx context.Context) ([]Folder, error) {
 	var out []Folder
+	index := map[string]int{}
 	for offset := 0; offset < 500; {
 		result, err := c.Call(ctx, "mail_list_folders", map[string]any{"offset": offset})
 		if err != nil {
@@ -353,27 +383,35 @@ func (c *Client) Folders(ctx context.Context) ([]Folder, error) {
 		}
 		page := objects(result, "folders", "items")
 		for _, o := range page {
-			id := firstString(o, "id", "folderId")
-			if !idPattern.MatchString(id) {
+			if f, ok := parseFolder(o); ok {
+				index[f.ID] = len(out)
+				out = append(out, f)
+			}
+		}
+		next := nextOffset(result)
+		if len(page) == 0 || next <= offset {
+			break
+		}
+		offset = next
+	}
+	for offset := 0; offset < 1000; {
+		result, err := c.Call(ctx, "folders_list", map[string]any{"view": "message", "includeRemote": true, "limit": 50, "offset": offset})
+		if err != nil {
+			break
+		}
+		page := objects(result, "folders", "items")
+		for _, o := range page {
+			f, ok := parseFolder(o)
+			if !ok {
 				continue
 			}
-			f := Folder{ID: id, Name: firstString(o, "name"), Path: firstString(o, "path", "absFolderPath", "folderPath")}
-			if f.Path == "" {
-				f.Path = f.Name
+			if i, seen := index[f.ID]; seen {
+				if out[i].ParentID == "" {
+					out[i].ParentID = f.ParentID
+				}
+				continue
 			}
-			if n, ok := o["total"].(float64); ok {
-				f.Total = int(n)
-			} else if n, ok := o["count"].(float64); ok {
-				f.Total = int(n)
-			}
-			if b, ok := o["shared"].(bool); ok {
-				f.Shared = b
-			} else if firstString(o, "ownerEmail", "owner", "mountOwner") != "" || strings.Contains(id, ":") {
-				f.Shared = true
-			}
-			if owner := firstString(o, "ownerEmail", "owner", "mountOwner", "mailbox"); ValidAddress(owner) {
-				f.Owner = owner
-			}
+			index[f.ID] = len(out)
 			out = append(out, f)
 		}
 		next := nextOffset(result)
@@ -382,17 +420,42 @@ func (c *Client) Folders(ctx context.Context) ([]Folder, error) {
 		}
 		offset = next
 	}
+	// Folders inside a shared mailbox belong to that mailbox's owner.
+	owners := map[string]string{}
+	for _, f := range out {
+		if f.Owner != "" {
+			if p, _, ok := strings.Cut(f.ID, ":"); ok {
+				owners[p] = f.Owner
+			}
+		}
+	}
+	for i := range out {
+		if p, _, ok := strings.Cut(out[i].ID, ":"); ok && out[i].Owner == "" {
+			out[i].Owner = owners[p]
+			out[i].Shared = true
+		}
+	}
 	return out, nil
 }
 
 // InFolder lists messages in one folder, newest first, a page at a time.
-func (c *Client) InFolder(ctx context.Context, folderID, query string, offset, limit int) ([]Found, int, error) {
+// With subfolders, it covers the folder and every folder under it.
+func (c *Client) InFolder(ctx context.Context, folderID, query string, subfolders bool, offset, limit int) ([]Found, int, error) {
 	if !idPattern.MatchString(folderID) {
 		return nil, 0, errors.New("invalid folder id")
 	}
-	args := map[string]any{"folderId": folderID, "limit": limit, "offset": offset, "mode": "message"}
-	if query != "" {
-		args["query"] = query
+	args := map[string]any{"limit": limit, "offset": offset, "mode": "message"}
+	if subfolders {
+		q := `underid:"` + folderID + `"`
+		if query != "" {
+			q += " " + query
+		}
+		args["query"] = q
+	} else {
+		args["folderId"] = folderID
+		if query != "" {
+			args["query"] = query
+		}
 	}
 	result, err := c.Call(ctx, "mail_search", args)
 	if err != nil {

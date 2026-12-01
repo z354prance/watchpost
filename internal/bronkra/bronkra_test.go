@@ -65,8 +65,23 @@ func TestFoldersMessagesPictures(t *testing.T) {
 				map[string]any{"id": "2", "name": "Inbox", "path": "/Inbox", "total": 4},
 				map[string]any{"id": "11111111-2222-3333-4444-555555555555:7", "name": "Abuse", "path": "/abuse (shared)", "ownerEmail": "abuse@corp.example"},
 			}, "nextOffset": 2}}
+		case "folders_list":
+			if args["includeRemote"] != true || args["view"] != "message" {
+				t.Errorf("folders_list args = %v", args)
+			}
+			if args["offset"].(float64) > 0 {
+				return map[string]any{"result": map[string]any{"folders": []any{}}}
+			}
+			return map[string]any{"result": map[string]any{"folders": []any{
+				map[string]any{"id": "2", "name": "Inbox", "path": "/Inbox", "parentId": "1"},
+				map[string]any{"id": "11111111-2222-3333-4444-555555555555:9", "name": "Phishing", "path": "/abuse (shared)/Phishing", "parentId": "11111111-2222-3333-4444-555555555555:7"},
+			}, "nextOffset": 2}}
 		case "mail_search":
-			if args["folderId"] != "2" {
+			if q, _ := args["query"].(string); strings.HasPrefix(q, "underid:") {
+				if q != `underid:"11111111-2222-3333-4444-555555555555:7" after:11/30/2026` || args["folderId"] != nil {
+					t.Errorf("subfolder search = %v", args)
+				}
+			} else if args["folderId"] != "2" {
 				t.Errorf("folderId = %v", args["folderId"])
 			}
 			return map[string]any{"result": map[string]any{"messages": []any{map[string]any{"id": "101", "subject": "Hi", "from": map[string]any{"address": "a@b.example"}}}, "nextOffset": 50}}
@@ -80,10 +95,17 @@ func TestFoldersMessagesPictures(t *testing.T) {
 	})
 	ctx := context.Background()
 	folders, err := c.Folders(ctx)
-	if err != nil || len(folders) != 2 || folders[0].Path != "/Inbox" || folders[0].Total != 4 || !folders[1].Shared {
+	if err != nil || len(folders) != 3 || folders[0].Path != "/Inbox" || folders[0].Total != 4 || folders[0].ParentID != "1" || !folders[1].Shared {
 		t.Fatalf("folders = %+v, %v", folders, err)
 	}
-	found, next, err := c.InFolder(ctx, "2", "after:11/30/2026", 0, 50)
+	// The folder inside the shared mailbox is listed, owned by that mailbox.
+	if f := folders[2]; f.Name != "Phishing" || !f.Shared || f.Owner != "abuse@corp.example" {
+		t.Fatalf("shared subfolder = %+v", f)
+	}
+	if _, _, err := c.InFolder(ctx, "11111111-2222-3333-4444-555555555555:7", "after:11/30/2026", true, 0, 50); err != nil {
+		t.Fatal(err)
+	}
+	found, next, err := c.InFolder(ctx, "2", "after:11/30/2026", false, 0, 50)
 	if err != nil || len(found) != 1 || found[0].From != "a@b.example" || next != 50 {
 		t.Fatalf("found = %+v next=%d err=%v", found, next, err)
 	}

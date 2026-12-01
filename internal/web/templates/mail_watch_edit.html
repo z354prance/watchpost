@@ -8,7 +8,9 @@
     <select id="wf" name="folder" required><option value="">Choose a folder…</option>
       {{range $d.Folders}}<option value="{{.ID}}|{{.Path}}|{{.Owner}}"{{if eq .ID $m.FolderID}} selected{{end}}>{{.Path}}{{if .Owner}} ({{.Owner}}){{else if .Shared}} (shared){{end}}{{if .Total}} · {{.Total}}{{end}}</option>{{end}}
       {{if and $m.ID (not $d.Folders)}}<option value="{{$m.FolderID}}|{{$m.FolderPath}}|" selected>{{$m.FolderPath}}</option>{{end}}
-    </select></div>
+    </select>
+    <div class="hint">Folders inside shared inboxes are listed under their mailbox's address.</div></div>
+  <label class="check mb14"><input type="checkbox" name="subfolders"{{if or (not $m.ID) $m.Subfolders}} checked{{end}}> Include the folders inside it (new mail filed into any subfolder is picked up too)</label>
   <div class="fields cols2">
     <div><label for="wa">Address it receives on</label><input id="wa" type="email" name="address" value="{{$m.Address}}" placeholder="{{if $d.Account}}e.g. abuse@… (blank: the mailbox's own address){{else}}abuse@example.com{{end}}"></div>
     <div><label for="wk">Kind of inbox</label><select id="wk" name="inbox_kind">{{range $d.InboxKinds}}<option value="{{.}}"{{if eq . $m.InboxKind}} selected{{end}}>{{if eq . "abuse"}}Abuse{{else if eq . "compliance"}}Compliance{{else}}Other{{end}}</option>{{end}}</select></div>

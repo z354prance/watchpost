@@ -88,11 +88,15 @@ Both kinds of key can be used together. A person's own key is used first; otherw
 2. **Each investigator → Account → Company mail (Bronkra):** in Bronkra open Settings → Apps & API → API keys, create a key with **mail read** access only, and paste it. Watchpost asks Bronkra who it belongs to and what it may do; keys that can change or delete mail are refused.
 3. **Watched folders** (**Tools → Watched folders**; any investigator can watch the folders their own key can read, and admins see and manage everyone's under Admin → Mail): add one watch per address, for example each brand's abuse and compliance inboxes. For each, choose the folder (listed live from Bronkra, shared mailboxes included), the address it receives on (blank uses the shared mailbox's address), whether it's an abuse, compliance or other inbox, the letterhead replies should use, how often to check, and the new cases' priority, group, checklist and tags. Mail already in the folder is left alone unless you choose to import the last 7 days.
 
+The folder list includes the folders inside shared inboxes (through Bronkra's read-only `folders_list`), and a watch can **include the folders inside it**, so mail that rules file into subfolders is picked up too (on by default for new watches).
+
+Automatic notices from mail delivery systems (bounces and delivery reports from Mail Delivery System, mailer-daemon, postmaster and the like) don't open cases. A notice about a message sent from a case, matched by its In-Reply-To, References or the quoted original's Message-ID, is added to that case with a "delivery notice" event; every other one is skipped and listed as such on the watch.
+
 Cases from a watched inbox show the address and kind of inbox, are tagged with it (for example `compliance-inbox`), can be filtered by it on the case list, and start letters on that inbox's letterhead. A message sent to several watched addresses opens one case; the others are noted on it as "also received".
 
 What Bronkra can hand over: up to 30,000 characters of a message's source, image attachments through its picture viewer (possibly resized), and text attachments up to 64 KB. It can't return PDF or Word files. Messages that fit are copied exactly. For longer ones, the email is saved shortened and marked so, pictures are saved as clearly labelled viewer copies, and missing documents are listed in the case summary. Uploading the complete `.eml` under the case's Correspondence replaces the shortened copy and copies every attachment exactly, and the picture copies are marked superseded.
 
-Watchpost only calls Bronkra's read tools (`mail_list_folders`, `mail_search`, `mail_original`, `mail_get_message`, `mail_get_attachment_text`, `pictures_view`); the client refuses any other. Bronkra keys may only work from the company network; if Vibe can't reach Bronkra, checks report it and back off.
+Watchpost only calls Bronkra's read tools (`mail_list_folders`, `folders_list`, `mail_search`, `mail_original`, `mail_get_message`, `mail_get_attachment_text`, `pictures_view`); the client refuses any other. Bronkra keys may only work from the company network; if Vibe can't reach Bronkra, checks report it and back off.
 
 ### Optional: ICANN document import
 

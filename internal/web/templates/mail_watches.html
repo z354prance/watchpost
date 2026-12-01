@@ -12,7 +12,7 @@
       <h2>{{.Name}} {{if .Active}}<span class="chip ok plain">Watching</span>{{else}}<span class="chip closed">Paused</span>{{end}}<a class="right small" href="/mail-watches/new?id={{.ID}}">Edit</a></h2>
       <dl class="kv small mt8">
         {{if .Address}}<dt>Address</dt><dd>{{.Address}} <span class="tag inbox-{{.InboxKind}}">{{.InboxLabel}}</span> · <a href="/cases?view=all&amp;inbox={{.Address}}">cases from it</a></dd>{{end}}
-        <dt>Folder</dt><dd class="mono">{{.FolderPath}}</dd><dt>Key</dt><dd>{{.Owner}}'s</dd>
+        <dt>Folder</dt><dd class="mono">{{.FolderPath}}{{if .Subfolders}} <span class="tiny">and the folders inside it</span>{{end}}</dd><dt>Key</dt><dd>{{.Owner}}'s</dd>
         <dt>Checks</dt><dd>every {{.EveryMinutes}} minutes{{if .Active}} · next {{time .NextCheck}}{{end}}</dd>
         <dt>Last check</dt><dd>{{if .LastCheck}}{{time .LastCheck}}{{else}}not yet{{end}}{{if .LastNote}}<div class="{{if .Failures}}warn-text{{else}}muted{{end}}">{{.LastNote}}</div>{{end}}</dd>
         <dt>New cases</dt><dd>{{.Priority}} priority{{if .AssignOwner}}, assigned to {{.Owner}}{{else}}, unassigned{{end}}{{if .Tags}}, tagged {{.Tags}}{{end}}</dd>
@@ -34,7 +34,7 @@
     {{end}}
     <section class="card flush">
       <table><thead><tr><th>Watch</th><th>Address</th><th class="hide-sm">Key</th><th>Status</th><th class="hide-sm">Cases (30 days)</th></tr></thead><tbody>
-      {{range $d.Watches}}<tr class="click"><td><a class="case-title" href="/mail-watches?open={{.ID}}#open">{{.Name}}</a><div class="tiny mono">{{.FolderPath}}</div></td><td class="small">{{if .Address}}{{.Address}}<div><span class="tag inbox-{{.InboxKind}}">{{.InboxLabel}}</span></div>{{else}}<span class="empty">—</span>{{end}}</td><td class="hide-sm">{{.Owner}}</td>
+      {{range $d.Watches}}<tr class="click"><td><a class="case-title" href="/mail-watches?open={{.ID}}#open">{{.Name}}</a><div class="tiny mono">{{.FolderPath}}{{if .Subfolders}} + subfolders{{end}}</div></td><td class="small">{{if .Address}}{{.Address}}<div><span class="tag inbox-{{.InboxKind}}">{{.InboxLabel}}</span></div>{{else}}<span class="empty">—</span>{{end}}</td><td class="hide-sm">{{.Owner}}</td>
         <td>{{if .Active}}<span class="chip ok plain">Watching</span>{{else}}<span class="chip closed">Paused</span>{{end}}{{if .Failures}} <span class="chip bad plain">failing</span>{{end}}</td><td class="hide-sm">{{.Created}}</td></tr>
       {{else}}<tr><td colspan="5" class="empty">No folders are watched yet.</td></tr>{{end}}
       </tbody></table>
