@@ -256,13 +256,12 @@ details.bare { border: 0; padding: 0; background: none; }
 @media (max-width: 960px) {
   .main-side, .g2, .g3 { grid-template-columns: 1fr; }
   .stats { grid-template-columns: repeat(2, 1fr); }
-  .who { display: none; }
   .kinds { grid-template-columns: repeat(2, 1fr); }
 }
 @media (max-width: 700px) {
   .topbar .wrap { gap: 10px; flex-wrap: wrap; height: auto; padding-top: 10px; padding-bottom: 10px; }
   .nav { order: 3; width: 100%; overflow-x: auto; }
-  .search, .who { display: none; }
+  .who { display: none; }
   .head { flex-direction: column; }
   .hide-sm { display: none; }
   .kv { grid-template-columns: 1fr; gap: 2px; }
@@ -309,7 +308,6 @@ details.bare { border: 0; padding: 0; background: none; }
 .u9 { margin:10px 0 12px; }
 @media (max-width: 700px) { .cols2, .u5, .u14 { grid-template-columns: 1fr; } }
 
-@media (max-width: 1000px) { .who { display: none; } }
 
 /* Correspondence: inbox and conversation view */
 .dropzone { margin: 14px 20px 6px; border: 1.5px dashed #cbd5e1; border-radius: 12px; padding: 14px 16px; background: #fbfcfe; }
@@ -498,7 +496,13 @@ html[data-theme="dark"] .tag.inbox-compliance { background: #3a1029; color: #f9a
 .tag.role-registrar, .tag.role-hosting { background: var(--brand-soft); color: var(--brand); }
 html[data-theme="dark"] .tag.role-cdn { background: #3b1d0a; color: #fdba74; border-color: #7c2d12; }
 
-@media (max-width: 1100px) { .topbar .search { display: none; } }
+/* Narrow windows: like AbuseDesk, the search box moves to its own row. */
+@media (max-width: 1180px) {
+  .topbar .wrap { flex-wrap: wrap; row-gap: 0; column-gap: 14px; padding-top: 6px; padding-bottom: 12px; }
+  .top-right { display: contents; }
+  .topbar .search { order: 99; flex: 1 0 100%; max-width: none; margin: 4px 0 0; }
+  .topbar .theme-switch { margin-left: auto; }
+}
 
 /* My work (AbuseDesk layout) */
 :root { --sev-normal: #6b7f91; --sev-low: #a3b0bc; }
@@ -549,6 +553,11 @@ html[data-theme="dark"] { --sev-normal: #8fa2b3; --sev-low: #5d7083; }
 .mw-row-due.overdue { color: var(--bad); font-weight: 700; }
 .mw-row-due.due-today { color: var(--warn); font-weight: 700; }
 .mw-row-status { justify-self: start; }
+.mw-row-meta { display: contents; }
+@media (max-width: 1180px) {
+  .mw-row-main, .mw-row.claimable .mw-row-main { grid-template-columns: 84px minmax(0, 1fr); row-gap: 6px; }
+  .mw-row-meta { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+}
 .priority-tag { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px 2px 7px; border-radius: 8px; color: var(--muted); font-size: 12px; font-weight: 700; justify-self: start; }
 .priority-tag i { display: block; flex: none; width: 8px; height: 8px; border-radius: 2px; background: var(--sev-normal); }
 .priority-tag.priority-low i { background: var(--sev-low); }
@@ -569,15 +578,13 @@ html[data-theme="dark"] { --sev-normal: #8fa2b3; --sev-low: #5d7083; }
 .mw-summary p { margin: 0 0 6px; }
 .mw-link { display: inline-block; font-size: 13px; font-weight: 600; margin: 4px 0 0; }
 .mw-agenda { border-top: 1px solid var(--line); margin-top: 20px; }
-@media (max-width: 1000px) {
+@media (max-width: 800px) {
   .mw-layout { grid-template-columns: 1fr; }
   .mw-summary { position: static; }
   .mw-head { flex-direction: column; align-items: flex-start; }
 }
 @media (max-width: 720px) {
   .mw-row, .mw-row.claimable { grid-template-columns: 1fr; }
-  .mw-row-main, .mw-row.claimable .mw-row-main { grid-template-columns: 84px minmax(0, 1fr); row-gap: 6px; }
-  .mw-row-due, .mw-row-who { grid-column: 2; }
   .mw-row form, .mw-row form .btn { width: 100%; }
 }
 .theme-switch { margin: 0; display: flex; }

@@ -80,9 +80,9 @@
     <span class="mw-row-id"><strong title="{{$r.Title}}">{{$r.Title}}</strong>
       <span class="mw-row-sec"><span class="mono">{{$r.Ref}}</span>{{with $r.Target}} · <span class="mono">{{.}}</span>{{end}}{{range $r.Tags}} · {{.}}{{end}}</span>
       <span class="mw-row-standing">{{with $r.LastSent}}Report sent {{ago .}}{{else}}No report sent yet{{end}}</span></span>
-    {{if not $r.Claim}}<span class="mw-row-who">{{$r.Assignee}}</span>{{end}}
+    <span class="mw-row-meta">{{if not $r.Claim}}<span class="mw-row-who">{{$r.Assignee}}</span>{{end}}
     <span class="mw-row-due{{if overdue $r.DueOn}} overdue{{else if dueToday $r.DueOn}} due-today{{end}}">{{if $r.DueOn}}{{if overdue $r.DueOn}}Overdue · {{else if dueToday $r.DueOn}}Due today · {{else}}Due {{end}}{{$r.DueOn}}{{else}}No due date{{end}}</span>
-    <span class="chip plain mw-row-status">{{title $r.Status}}</span>
+    <span class="chip plain mw-row-status">{{title $r.Status}}</span></span>
   </a>
   {{if $r.Claim}}<form method="post" action="/cases/{{$r.Ref}}/claim">{{template "csrf" $u}}<input type="hidden" name="return" value="/"><button class="btn sm">Claim case</button></form>{{end}}
 </article>
