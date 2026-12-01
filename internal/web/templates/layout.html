@@ -39,8 +39,18 @@
   </div>
 </header>
 <main class="wrap">
+  {{if eq .Section "admin"}}
+  <div class="admin-layout">
+    {{template "adminside" (printf "%v" (index .Data "Admin"))}}
+    <div class="admin-content">
+      {{if .Flash}}<div class="flash{{if .FlashErr}} err{{end}}" role="status">{{.Flash}}</div>{{end}}
+      {{template "content" .}}
+    </div>
+  </div>
+  {{else}}
   {{if .Flash}}<div class="flash{{if .FlashErr}} err{{end}}" role="status">{{.Flash}}</div>{{end}}
   {{template "content" .}}
+  {{end}}
 </main>
 <div class="footer">Version {{.Version}} · times shown in {{tz}}</div>
 {{else}}

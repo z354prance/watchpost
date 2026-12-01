@@ -583,3 +583,34 @@ html[data-theme="dark"] { --sev-normal: #8fa2b3; --sev-low: #5d7083; }
 .theme-switch { margin: 0; display: flex; }
 .theme-switch button { background: none; border: 0; padding: 4px; color: var(--nav-text); cursor: pointer; display: flex; }
 .theme-switch button:hover { color: #fff; }
+
+/* Admin area (AbuseDesk layout) */
+.admin-layout { display: grid; grid-template-columns: 190px minmax(0, 1fr); gap: 26px; align-items: start; }
+.admin-sidebar { position: sticky; top: 84px; }
+.admin-sidebar h2 { font-size: 15px; font-weight: 700; margin: 4px 0 12px; }
+.admin-sidebar nav { display: flex; flex-direction: column; gap: 2px; }
+.admin-sidebar nav a { display: block; padding: 9px 11px; border-radius: 8px; border-left: 3px solid transparent; color: var(--ink-2); font-size: 13px; font-weight: 600; }
+.admin-sidebar nav a:hover { background: var(--card); text-decoration: none; color: var(--ink); }
+.admin-sidebar nav a.on { background: var(--card); border-left-color: var(--brand); color: var(--brand-ink); }
+.admin-content { min-width: 0; }
+.admin-head { margin: 0 0 28px; }
+.admin-head .eyebrow { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 6px; }
+.admin-head h1 { margin: 0 0 14px; }
+.admin-head .sub { font-size: 16px; margin: 0; }
+.admin-content .main-side { grid-template-columns: minmax(0, 1fr) 300px; }
+.admin-dash { display: grid; gap: 20px; }
+.admin-dash-group { padding: 22px 22px 8px; }
+.admin-dash-group h2 { margin: 0; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+.admin-dash-link { display: block; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.admin-dash-link:last-child { border-bottom: 0; }
+.admin-dash-link:hover { text-decoration: none; }
+.admin-dash-link strong { display: block; font-size: 16px; color: var(--brand); }
+.admin-dash-link:hover strong { text-decoration: underline; }
+.admin-dash-link span { display: block; color: var(--ink-2); font-size: 14px; margin-top: 4px; }
+@media (max-width: 900px) {
+  .admin-layout { grid-template-columns: 1fr; }
+  .admin-sidebar { position: static; }
+  .admin-sidebar nav { flex-direction: row; overflow-x: auto; }
+  .admin-sidebar nav a { white-space: nowrap; border-left: 0; }
+  .admin-content .main-side { grid-template-columns: 1fr; }
+}

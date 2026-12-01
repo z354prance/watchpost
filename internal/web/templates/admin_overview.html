@@ -1,0 +1,12 @@
+{{define "content"}}
+{{$d := .Data}}
+{{template "adminnav" $d.Admin}}
+<div class="admin-dash">
+  {{range $d.Groups}}
+  <section class="card admin-dash-group">
+    <h2>{{.Name}}</h2>
+    {{range .Links}}<a class="admin-dash-link" href="{{.URL}}"><strong>{{.Title}}</strong><span>{{.Desc}}</span></a>{{end}}
+  </section>
+  {{end}}
+</div>
+{{end}}

@@ -27,7 +27,7 @@ func (a *App) adminUserAdd(w http.ResponseWriter, r *http.Request, u *User) {
 	email := strings.ToLower(strings.TrimSpace(r.FormValue("email")))
 	if addr, err := mail.ParseAddress(email); err != nil || addr.Address != email || len(email) > 254 {
 		flashErr(w, "Enter the person's exact work email address.")
-		http.Redirect(w, r, "/admin", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/people", http.StatusSeeOther)
 		return
 	}
 	role := r.FormValue("role")
@@ -43,7 +43,7 @@ func (a *App) adminUserAdd(w http.ResponseWriter, r *http.Request, u *User) {
 	a.event(r.Context(), 0, u.ID, "person added", email+" as "+role)
 	a.configChange(r.Context(), u, "People", email, nil, map[string]any{"email": email, "role": role, "active": true})
 	flash(w, email+" can now sign in with company SSO.")
-	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/people", http.StatusSeeOther)
 }
 
 func (a *App) adminUserUpdate(w http.ResponseWriter, r *http.Request, u *User) {
@@ -55,7 +55,7 @@ func (a *App) adminUserUpdate(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	if a.owners[email] {
 		flashErr(w, email+" is listed in OWNER_EMAILS, so it is always an active administrator. Change that setting in Vibe instead.")
-		http.Redirect(w, r, "/admin", http.StatusSeeOther)
+		http.Redirect(w, r, "/admin/people", http.StatusSeeOther)
 		return
 	}
 	before := a.snapshotRow(r.Context(), `SELECT role, active, name FROM users WHERE id=$1`, id)
@@ -88,7 +88,7 @@ func (a *App) adminUserUpdate(w http.ResponseWriter, r *http.Request, u *User) {
 	case "rename":
 		a.db().ExecContext(r.Context(), `UPDATE users SET name=$1 WHERE id=$2`, clip(r.FormValue("name"), 120), id)
 	}
-	http.Redirect(w, r, "/admin", http.StatusSeeOther)
+	http.Redirect(w, r, "/admin/people", http.StatusSeeOther)
 }
 
 func (a *App) adminActivity(w http.ResponseWriter, r *http.Request, u *User) {

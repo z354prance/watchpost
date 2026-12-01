@@ -215,6 +215,8 @@ func (a *App) funcs() template.FuncMap {
 		},
 		"list":      func(v ...string) []string { return v },
 		"pair":      func(a, b any) []any { return []any{a, b} },
+		"adminPage":   adminPageFor,
+		"adminGroups": func() []adminGroup { return adminGroups },
 		"hasPrefix": strings.HasPrefix,
 		"roleName":  func(r any) string { return reportRoleNames[fmt.Sprint(r)] },
 		"hours": func(h *float64) string {
