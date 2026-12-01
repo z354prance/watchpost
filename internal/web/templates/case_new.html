@@ -28,7 +28,7 @@
     <div><label for="reporter">Reported by</label><input id="reporter" name="reporter" type="text" placeholder="Name, email or ticket number"></div>
     <div><label for="tags">Tags</label><input id="tags" name="tags" type="text" placeholder="phishing, brand" value="{{with $d.Preset}}{{.Tags}}{{end}}"></div>
   </div>
-  <label class="check"><input type="checkbox" name="run_lookups" checked> Run DNS and RDAP lookups for the target as soon as the case is created</label>
+  <label class="check"><input type="checkbox" name="run_lookups" checked> Run DNS, RDAP and Where to report lookups for the target as soon as the case is created</label>
   <div class="row-actions mt18"><button class="btn primary" type="submit">Create case</button><a class="btn ghost" href="/cases">Cancel</a></div>
 </form>
 {{end}}

@@ -2,6 +2,7 @@
 {{$d := .Data}}{{$q := $d.Q}}
 <div class="head"><div class="grow"><h1>Indicators</h1><div class="sub">Domains, IP addresses, URLs, email addresses and file hashes found across {{$d.Total}} distinct indicator(s) in cases. Kept up to date from each case's target, subdomains, lookups, analysed emails, replies and evidence.</div></div>
   <a class="btn" href="/indicators.csv?{{$d.RawQuery}}">Export CSV</a></div>
+{{template "toolsnav" "indicators"}}
 {{template "intelnav" $d.Tab}}
 {{with $d.Detail}}
 <section class="card mb14">

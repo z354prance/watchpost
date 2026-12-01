@@ -251,7 +251,7 @@ func (a *App) caseCreate(w http.ResponseWriter, r *http.Request, u *User) {
 		a.event(r.Context(), id, u.ID, "assigned", a.personName(r.Context(), assignee.(int64)))
 	}
 	if r.FormValue("run_lookups") == "on" && kind != "complaint" {
-		a.startLookups(id, kind, target, u.ID, []string{"dns", "rdap"})
+		a.startLookups(id, kind, target, u.ID, []string{"dns", "rdap", "contacts"})
 	}
 	flash(w, "Case "+ref+" created.")
 	http.Redirect(w, r, "/cases/"+ref, http.StatusSeeOther)

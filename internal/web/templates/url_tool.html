@@ -1,6 +1,7 @@
 {{define "content"}}
 {{$d := .Data}}{{$r := $d.Result}}
 <div class="head"><div class="grow"><h1>URL inspector</h1><div class="sub">Read a suspicious link without visiting it. Nothing is fetched and nothing is saved.</div></div></div>
+{{template "toolsnav" "tools"}}
 <div class="grid main-side">
   <div class="stack">
     <form method="post" action="/tools/url" class="card">{{template "csrf" .User}}

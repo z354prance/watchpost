@@ -1,6 +1,7 @@
 {{define "content"}}
 {{$d := .Data}}{{$r := $d.Result}}
 <div class="head"><div class="grow"><h1>Where to report</h1><div class="sub">Find the registrar, hosting provider, email provider and DNS provider for a domain, with the abuse contacts they publish. Nothing is saved.</div></div></div>
+{{template "toolsnav" "report"}}
 <div class="grid main-side">
   <div class="stack">
     <form method="post" action="/tools/report" class="card">{{template "csrf" .User}}

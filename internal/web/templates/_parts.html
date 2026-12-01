@@ -63,6 +63,14 @@
   <p class="tiny">Passive lookup: DNS and RDAP only. The site isn't visited, so website redirects aren't followed. Contacts are shown for copying; nothing is sent.</p>
 {{end}}
 
+{{define "toolsnav"}}
+<nav class="tabs" aria-label="Tools">
+  <a href="/tools/report" class="{{if eq . "report"}}on{{end}}">Where to report</a>
+  <a href="/tools/url" class="{{if eq . "tools"}}on{{end}}">URL inspector</a>
+  <a href="/indicators" class="{{if eq . "indicators"}}on{{end}}">Indicators</a>
+</nav>
+{{end}}
+
 {{define "adminnav"}}
 <div class="head"><div class="grow"><h1>Admin</h1><div class="sub">People, shared settings, team reports and the activity record.</div></div></div>
 <nav class="tabs admin-tabs">

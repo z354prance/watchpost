@@ -14,26 +14,24 @@
 {{if .User}}
 <header class="topbar">
   <div class="wrap">
-    <a class="brand" href="/" aria-label="Home"><img src="/static/logo.svg?v={{.Version}}" alt=""></a>
+    <a class="brand" href="/" aria-label="Watchpost home"><img src="/static/logo.svg?v={{.Version}}" alt=""><span>Watchpost</span></a>
     <nav class="nav">
       <a href="/" class="{{if eq .Section "home"}}on{{end}}">My work{{with .Counts}}{{if or .Mentions .Escalations .Reviews}}<span class="dot">{{add (add .Mentions .Escalations) .Reviews}}</span>{{end}}{{end}}</a>
       <a href="/cases" class="{{if eq .Section "cases"}}on{{end}}">Cases</a>
       <a href="/calendar" class="{{if eq .Section "calendar"}}on{{end}}">Calendar{{if .Counts.Overdue}}<span class="dot bad">{{.Counts.Overdue}}</span>{{end}}</a>
-      <a href="/tools/report" class="{{if eq .Section "report"}}on{{end}}">Where to report</a>
-      <a href="/tools/url" class="{{if eq .Section "tools"}}on{{end}}">URL inspector</a>
-      <a href="/indicators" class="{{if eq .Section "indicators"}}on{{end}}">Indicators</a>
+      <a href="/tools/report" class="{{if or (eq .Section "report") (eq .Section "tools") (eq .Section "indicators")}}on{{end}}">Tools</a>
       <a href="/library" class="{{if eq .Section "library"}}on{{end}}">Library</a>
       {{if .User.IsAdmin}}<a href="/admin" class="{{if eq .Section "admin"}}on{{end}}">Admin</a>{{end}}
     </nav>
     <div class="top-right">
       <form class="search" action="/cases" method="get" role="search">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="search" name="q" placeholder="Search cases, targets, hashes" aria-label="Search cases">
+        <input type="search" name="q" placeholder="Search cases, domains, IPs, emails or case IDs" aria-label="Search cases">
         <input type="hidden" name="view" value="all">
       </form>
-      <a class="btn primary sm" href="/cases/new">New case</a>
-      <a class="who" href="/account" title="Your account · {{.User.Email}}">{{.User.Display}}{{if .User.Away}} · away{{end}}</a>
-      <form method="post" action="/auth/logout"><button class="btn sm" type="submit">Sign out</button></form>
+      <a class="btn primary" href="/cases/new">New case</a>
+      <a class="who" href="/account" title="Signed in as {{.User.Email}}">Account{{if .User.Away}} · away{{end}}</a>
+      <form method="post" action="/auth/logout"><button class="signout" type="submit">Sign out</button></form>
     </div>
   </div>
 </header>
