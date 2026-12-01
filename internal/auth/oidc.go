@@ -155,9 +155,10 @@ func (p *Provider) Exchange(ctx context.Context, code string, pending Pending) (
 	if email == "" {
 		return Identity{}, errors.New("id token has no email")
 	}
-	if claims.EmailVerified != nil && !*claims.EmailVerified {
-		return Identity{}, errors.New("email not verified")
-	}
+	// The corptools realm marks many staff accounts' emails as unverified even
+	// though the directory manages them, so the flag is not required (this
+	// matches the company's SSO guide). Access still needs an admin to add the
+	// exact address under Admin -> People.
 	name := strings.TrimSpace(claims.Name)
 	if name == "" {
 		name = strings.TrimSpace(claims.GivenName + " " + claims.FamilyName)
@@ -166,17 +167,16 @@ func (p *Provider) Exchange(ctx context.Context, code string, pending Pending) (
 }
 
 type claims struct {
-	Issuer        string          `json:"iss"`
-	Audience      json.RawMessage `json:"aud"`
-	AuthorizedBy  string          `json:"azp"`
-	Expiry        int64           `json:"exp"`
-	IssuedAt      int64           `json:"iat"`
-	Nonce         string          `json:"nonce"`
-	Email         string          `json:"email"`
-	EmailVerified *bool           `json:"email_verified"`
-	Name          string          `json:"name"`
-	GivenName     string          `json:"given_name"`
-	FamilyName    string          `json:"family_name"`
+	Issuer       string          `json:"iss"`
+	Audience     json.RawMessage `json:"aud"`
+	AuthorizedBy string          `json:"azp"`
+	Expiry       int64           `json:"exp"`
+	IssuedAt     int64           `json:"iat"`
+	Nonce        string          `json:"nonce"`
+	Email        string          `json:"email"`
+	Name         string          `json:"name"`
+	GivenName    string          `json:"given_name"`
+	FamilyName   string          `json:"family_name"`
 }
 
 func (c claims) hasAudience(clientID string) bool {

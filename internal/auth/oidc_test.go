@@ -94,7 +94,6 @@ func TestExchangeRejectsBadTokens(t *testing.T) {
 		"wrong audience": func(c map[string]any) { c["aud"] = "someone-else" },
 		"wrong issuer":   func(c map[string]any) { c["iss"] = "https://evil.example" },
 		"expired":        func(c map[string]any) { c["exp"] = time.Now().Add(-time.Hour).Unix() },
-		"unverified":     func(c map[string]any) { c["email_verified"] = false },
 		"no email":       func(c map[string]any) { delete(c, "email") },
 	}
 	for name, mutate := range cases {
@@ -104,6 +103,18 @@ func TestExchangeRejectsBadTokens(t *testing.T) {
 		if _, err := f.provider().Exchange(context.Background(), "code", Pending{Nonce: "n1", Verifier: "v"}); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+}
+
+func TestExchangeAcceptsUnverifiedEmail(t *testing.T) {
+	f := newFakeIdP(t)
+	defer f.srv.Close()
+	c := goodClaims(f)
+	c["email_verified"] = false
+	f.claims = c
+	id, err := f.provider().Exchange(context.Background(), "code", Pending{Nonce: "n1", Verifier: "v"})
+	if err != nil || id.Email != "jerry.brewer@corporatetools.com" {
+		t.Fatalf("unverified email refused: %v %+v", err, id)
 	}
 }
 

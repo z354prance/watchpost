@@ -50,7 +50,7 @@ The app already exists in Vibe as **watchpost** (`https://watchpost.vibe-apps.co
    TEAM_TIMEZONE=America/Chicago
    ```
 
-   `OWNER_EMAILS` is a comma-separated list of people who are always administrators. Use each person's exact work email as SSO reports it.
+   `OWNER_EMAILS` is a comma-separated list of people who are always administrators. Use each person's exact work email as SSO reports it. Watchpost accepts the email the company login sends whether or not it's marked verified (many corptools accounts aren't), so access depends on admins adding the exact address under **Admin → People**.
 3. **Secret**: add `SESSION_SECRET` under **Secrets**. Generate it with:
 
    ```
