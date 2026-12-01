@@ -211,6 +211,7 @@ func (a *App) funcs() template.FuncMap {
 		},
 		"list":      func(v ...string) []string { return v },
 		"hasPrefix": strings.HasPrefix,
+		"roleName":  func(r any) string { return reportRoleNames[fmt.Sprint(r)] },
 		"hours": func(h *float64) string {
 			if h == nil {
 				return ""

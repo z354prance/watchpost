@@ -27,6 +27,7 @@ type Target struct {
 
 // TargetFor extracts a lookup target from a case kind and its target text.
 func TargetFor(kind, raw string) (Target, error) {
+	raw = Refang(raw)
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return Target{}, errors.New("This case has no target to look up")
@@ -56,6 +57,13 @@ func TargetFor(kind, raw string) (Target, error) {
 			return Target{Kind: "ip", Value: addr.String()}, nil
 		}
 	case "domain":
+		// A pasted link or address in a domain box means its host.
+		if strings.Contains(raw, "://") || strings.ContainsAny(raw, "/?#") {
+			return TargetFor("url", raw)
+		}
+		if strings.Contains(raw, "@") {
+			return TargetFor("email", raw)
+		}
 	default:
 		return Target{}, fmt.Errorf("%s cases have no technical target", kind)
 	}

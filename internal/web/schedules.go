@@ -49,7 +49,7 @@ func (s Schedule) Describe() string {
 func (s Schedule) KindNames() string {
 	var out []string
 	for _, k := range s.Kinds {
-		out = append(out, map[string]string{"dns": "DNS", "rdap": "RDAP", "network": "network context", "reputation": "reputation"}[k])
+		out = append(out, map[string]string{"dns": "DNS", "rdap": "RDAP", "network": "network context", "reputation": "reputation", "contacts": "where to report"}[k])
 	}
 	return strings.Join(out, ", ")
 }

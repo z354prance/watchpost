@@ -223,7 +223,7 @@ func (a *App) subdomainAdd(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	added := 0
-	for _, raw := range strings.FieldsFunc(r.FormValue("names"), func(r rune) bool { return r == ',' || r == '\n' || r == ' ' }) {
+	for _, raw := range strings.FieldsFunc(investigate.Refang(r.FormValue("names")), func(r rune) bool { return r == ',' || r == '\n' || r == ' ' }) {
 		t, err := investigate.TargetFor("domain", raw)
 		if err != nil || t.Kind != "domain" || (t.Value != c.Target && !strings.HasSuffix(t.Value, "."+c.Target)) {
 			flashErr(w, fmt.Sprintf("%q is not a subdomain of %s.", raw, c.Target))

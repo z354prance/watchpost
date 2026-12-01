@@ -69,7 +69,7 @@ func (s *indicatorSet) list() []Indicator {
 // normIndicator returns the canonical form of an indicator, or false if it
 // isn't one worth tracking (private IPs, malformed values, and so on).
 func normIndicator(kind, raw string) (string, bool) {
-	raw = strings.TrimSpace(raw)
+	raw = investigate.Refang(raw)
 	if raw == "" || len(raw) > 2000 {
 		return "", false
 	}
@@ -127,6 +127,7 @@ func normIndicator(kind, raw string) (string, bool) {
 // addTarget records a case target or other typed value, including the host
 // part of URLs and the domain of email addresses.
 func (s *indicatorSet) addTarget(kind, value, source string) {
+	value = investigate.Refang(value)
 	switch kind {
 	case "domain", "ip", "email":
 		s.add(kind, value, source)

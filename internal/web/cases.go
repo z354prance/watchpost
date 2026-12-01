@@ -94,7 +94,7 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 			filterNote = "Indicator: " + val
 		}
 	}
-	search := strings.TrimSpace(q.Get("q"))
+	search := investigate.Refang(strings.TrimSpace(q.Get("q")))
 	if search != "" {
 		like := arg("%" + strings.ReplaceAll(strings.ReplaceAll(search, `\`, `\\`), "%", `\%`) + "%")
 		where = append(where, "(c.search @@ plainto_tsquery('simple',"+arg(search)+") OR c.ref ILIKE "+like+" OR c.target ILIKE "+like+" OR c.title ILIKE "+like+
@@ -147,7 +147,7 @@ func (a *App) caseNew(w http.ResponseWriter, r *http.Request, u *User) {
 func (a *App) caseCreate(w http.ResponseWriter, r *http.Request, u *User) {
 	kind := r.FormValue("kind")
 	title := clip(r.FormValue("title"), 200)
-	target := clip(r.FormValue("target"), 2000)
+	target := clip(investigate.Refang(r.FormValue("target")), 2000)
 	priority := r.FormValue("priority")
 	if !oneOf(kind, kinds) || !oneOf(priority, priorities) {
 		flashErr(w, "Choose a case type and priority.")
@@ -491,7 +491,7 @@ func (a *App) caseUpdate(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	res, err := a.db().ExecContext(r.Context(), `UPDATE cases SET title=$1, target=$2, summary=$3, reporter=$4, status=$5, priority=$6,
 		assignee_id=$7, due_on=$8, version=version+1, updated_at=now() WHERE id=$9 AND version=$10`,
-		title, clip(r.FormValue("target"), 2000), clip(r.FormValue("summary"), 20000), clip(r.FormValue("reporter"), 500),
+		title, clip(investigate.Refang(r.FormValue("target")), 2000), clip(r.FormValue("summary"), 20000), clip(r.FormValue("reporter"), 500),
 		status, priority, assignee, dueArg, c.ID, c.Version)
 	if err != nil {
 		a.fail(w, err)
@@ -526,7 +526,7 @@ func (a *App) caseUpdate(w http.ResponseWriter, r *http.Request, u *User) {
 	if due != c.DueOn {
 		changes = append(changes, "due date → "+map[bool]string{true: "none", false: due}[due == ""])
 	}
-	if title != c.Title || r.FormValue("summary") != c.Summary || r.FormValue("target") != c.Target || r.FormValue("reporter") != c.Reporter {
+	if title != c.Title || r.FormValue("summary") != c.Summary || investigate.Refang(r.FormValue("target")) != c.Target || r.FormValue("reporter") != c.Reporter {
 		changes = append(changes, "details edited")
 	}
 	if len(changes) > 0 {

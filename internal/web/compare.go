@@ -42,6 +42,16 @@ func flatten(kind string, r map[string]any) map[string][]string {
 				out["Routes"] = append(out["Routes"], fmt.Sprintf("AS%v %v %v (%v)", mm["asn"], mm["prefix"], mm["as_name"], mm["country"]))
 			}
 		}
+	case "contacts":
+		for _, p := range asListAny(r["parties"]) {
+			if m, ok := p.(map[string]any); ok {
+				line := fmt.Sprint(m["name"])
+				for _, e := range asListAny(m["emails"]) {
+					line += " <" + fmt.Sprint(e) + ">"
+				}
+				out[reportRoleNames[fmt.Sprint(m["role"])]] = append(out[reportRoleNames[fmt.Sprint(m["role"])]], line)
+			}
+		}
 	case "reputation":
 		out["SpamCop"] = []string{map[bool]string{true: "Listed", false: "Not listed"}[r["listed"] == true]}
 	}

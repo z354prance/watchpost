@@ -320,6 +320,7 @@
         <div class="row-actions u9">
           <label class="check"><input type="checkbox" name="kind" value="dns" checked> DNS records</label>
           <label class="check"><input type="checkbox" name="kind" value="rdap" checked> RDAP registration</label>
+          <label class="check"><input type="checkbox" name="kind" value="contacts" checked> Where to report (registrar, host, email, DNS)</label>
           {{if eq .Kind "ip"}}
           <label class="check"><input type="checkbox" name="kind" value="network" checked> Network context (Team Cymru)</label>
           <label class="check"><input type="checkbox" name="kind" value="reputation"> Email reputation (SpamCop)</label>
@@ -333,8 +334,8 @@
       {{end}}
       <details class="bare mt12"><summary class="small">Look up another indicator from this case</summary>
         <form class="mt8" method="post" action="{{$base}}/lookups">{{template "csrf" $u}}
-          <div class="inline"><input name="target" type="text" placeholder="Domain or public IP" aria-label="Indicator" required>
-            <select name="kind" aria-label="Lookup"><option value="dns">DNS</option><option value="rdap">RDAP</option><option value="network">Network context (IP)</option><option value="reputation">Reputation (IPv4)</option></select>
+          <div class="inline"><input name="target" type="text" placeholder="Domain, URL or public IP (example[.]com is fine)" aria-label="Indicator" required>
+            <select name="kind" aria-label="Lookup"><option value="dns">DNS</option><option value="rdap">RDAP</option><option value="contacts">Where to report</option><option value="network">Network context (IP)</option><option value="reputation">Reputation (IPv4)</option></select>
             <button class="btn sm">Run</button></div>
         </form>
       </details>
@@ -367,6 +368,7 @@
           <div class="row-actions">
             <label class="check"><input type="checkbox" name="kind" value="dns" checked> DNS</label>
             <label class="check"><input type="checkbox" name="kind" value="rdap" checked> RDAP</label>
+            <label class="check"><input type="checkbox" name="kind" value="contacts"> Where to report</label>
             <label class="check"><input type="checkbox" name="kind" value="network"> Network context (IP)</label>
             <label class="check"><input type="checkbox" name="kind" value="reputation"> Reputation (IPv4)</label>
           </div>

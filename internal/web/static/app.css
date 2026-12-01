@@ -492,3 +492,7 @@ th.sel, td.sel { width: 32px; padding-right: 0; }
 .tag.inbox-compliance { background: #fdf2f8; color: #9d174d; border-color: #fbcfe8; }
 .tag.inbox-abuse { background: var(--brand-soft); color: var(--brand); }
 html[data-theme="dark"] .tag.inbox-compliance { background: #3a1029; color: #f9a8d4; border-color: #5b1d3f; }
+.report-parties .tag { min-width: 7.5em; text-align: center; }
+.tag.role-cdn { background: #fff7ed; color: #9a3412; border-color: #fed7aa; }
+.tag.role-registrar, .tag.role-hosting { background: var(--brand-soft); color: var(--brand); }
+html[data-theme="dark"] .tag.role-cdn { background: #3b1d0a; color: #fdba74; border-color: #7c2d12; }

@@ -21,5 +21,6 @@ Code conventions:
 - Redirect targets from requests go through `safeNext`. Development sign-in only answers direct requests from the same machine.
 - Bronkra (company mail) is read-only: `internal/bronkra` refuses every tool not in its read-only list. Keep it that way.
 - Letters can't be exported or recorded as sent while `[bracketed prompts]` or `{{fields}}` remain (`letterBlanks`).
-- Lookups must stay passive and must report failure as "unavailable", never as a clean result.
+- Lookups must stay passive and must report failure as "unavailable", never as a clean result. "Where to report" never visits the site, so it can't follow website redirects; say so rather than fetching.
+- Typed targets go through `investigate.Refang` (via `TargetFor`) so defanged input like `example[.]com` works.
 - Run `go vet ./... && go test ./...` before pushing.

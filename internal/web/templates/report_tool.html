@@ -1,0 +1,37 @@
+{{define "content"}}
+{{$d := .Data}}{{$r := $d.Result}}
+<div class="head"><div class="grow"><h1>Where to report</h1><div class="sub">Find the registrar, hosting provider, email provider and DNS provider for a domain, with the abuse contacts they publish. Nothing is saved.</div></div></div>
+<div class="grid main-side">
+  <div class="stack">
+    <form method="post" action="/tools/report" class="card">{{template "csrf" .User}}
+      <div class="field"><label for="target">Domain, URL, email address or IP</label>
+        <input id="target" name="target" type="text" class="mono" value="{{$d.Input}}" placeholder="example[.]com, hxxps://example[.]com/login, 192.0.2.10" required></div>
+      <p class="tiny">Defanged input works: example[.]com, example(.)com, example[dot]com, hxxps://, user[@]example[.]com.</p>
+      <button class="btn primary">Find contacts</button>
+    </form>
+    {{with $d.Error}}<p class="flash err">{{.}}</p>{{end}}
+    {{if $r}}
+    <section class="card">
+      <h2>Contacts for <span class="mono">{{$d.Target}}</span></h2>
+      {{with $r.registrable}}{{if ne . $d.Target}}<p class="small muted">Registered domain: <span class="mono">{{.}}</span></p>{{end}}{{end}}
+      {{template "reportparties" $r}}
+      {{with $r.cached}}<p class="tiny">{{.}}</p>{{end}}
+      <p class="small mt10"><a href="/cases/new?kind={{if eq $d.TargetKind "ip"}}ip{{else}}domain{{end}}&target={{$d.Target}}">Open a case for {{$d.Target}} →</a></p>
+    </section>
+    {{end}}
+  </div>
+  <aside class="stack">
+    <section class="card">
+      <h2>Who to report to</h2>
+      <ul class="list small">
+        <li><b>Hosting provider</b>: for phishing pages, malware and site content.</li>
+        <li><b>CDN / proxy</b>: when a CDN fronts the site, report to the CDN. It can forward to the host or tell you who it is.</li>
+        <li><b>Registrar</b>: for the domain itself, such as suspension for phishing or abuse.</li>
+        <li><b>Email provider</b>: for spam or phishing sent from the domain's mailboxes.</li>
+        <li><b>DNS provider</b>: can stop answering for a malicious domain.</li>
+      </ul>
+      <p class="tiny mt8">Lookups are passive (DNS and RDAP). The site isn't visited, so a redirect to another site isn't followed; check the URL inspector or the evidence for where a link really ends up.</p>
+    </section>
+  </aside>
+</div>
+{{end}}

@@ -30,18 +30,37 @@
   {{with $r.errors}}<p class="tiny">Some questions failed: {{range $k, $v := .}}{{$k}} ({{$v}}) {{end}}</p>{{end}}
 {{else if eq .Kind "rdap"}}
   <dl class="kv">{{range $k, $v := $r.summary}}<dt>{{$k}}</dt><dd class="break">{{$v}}</dd>{{end}}</dl>
-  {{with $r.entities}}<h class="mt10"3>Contacts</h3><ul class="list small">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{with $r.entities}}<h3 class="mt10">Contacts</h3><ul class="list small">{{range .}}<li>{{.}}</li>{{end}}</ul>{{end}}
   <p class="tiny">Source: {{$r.source}}</p>
 {{else if eq .Kind "network"}}
   {{with $r.mappings}}<table><thead><tr><th>ASN</th><th>Name</th><th>Prefix</th><th>Registry / CC</th><th>Allocated</th></tr></thead><tbody>
   {{range .}}<tr><td class="mono">AS{{.asn}}</td><td>{{.as_name}}</td><td class="mono">{{.prefix}}</td><td>{{.registry}} / {{.country}}</td><td>{{.allocated}}</td></tr>{{end}}
   </tbody></table>{{end}}
   <p class="tiny mt8">{{$r.note}}</p>
+{{else if eq .Kind "contacts"}}
+  {{template "reportparties" $r}}
 {{else if eq .Kind "reputation"}}
   <p>{{if $r.listed}}<span class="chip bad">Listed</span>{{else}}<span class="chip ok">Not listed</span>{{end}} on {{$r.source}}</p>
   <p class="tiny">{{$r.note}} {{$r.controls}}</p>
 {{end}}
 {{with $r.cached}}<p class="tiny">{{.}}</p>{{end}}
+{{end}}
+
+{{define "reportparties"}}{{$r := .}}
+  {{with $r.parties}}<ul class="list report-parties">{{range .}}
+    <li>
+      <div class="item-head"><span class="tag role-{{.role}}">{{roleName .role}}</span> <b>{{.name}}</b>{{with .iana_id}} <span class="tiny">IANA {{.}}</span>{{end}}</div>
+      {{with .emails}}<div class="small">{{range .}}<span class="mono">{{.}}</span> <button type="button" class="linkbtn tiny" data-copy-text="{{.}}">Copy</button> {{end}}</div>{{end}}
+      {{with .phones}}<div class="small">{{range .}}<span class="mono">{{.}}</span> {{end}}</div>{{end}}
+      {{with .detail}}<div class="tiny mono break">{{.}}</div>{{end}}
+      {{with .note}}<div class="small muted">{{.}}</div>{{end}}
+      {{with .links}}<div class="tiny">{{range .}}<a href="{{.}}" rel="noopener noreferrer" target="_blank">{{.}}</a> {{end}}</div>{{end}}
+      {{with .source}}<div class="tiny">Source: {{.}}</div>{{end}}
+    </li>{{end}}</ul>
+  {{else}}<p class="muted">No one to report to was found.</p>{{end}}
+  {{range $r.notes}}<p class="small muted">{{.}}</p>{{end}}
+  {{with $r.unavailable}}<p class="tiny">Not available: {{range .}}{{.}}. {{end}}</p>{{end}}
+  <p class="tiny">Passive lookup: DNS and RDAP only. The site isn't visited, so website redirects aren't followed. Contacts are shown for copying; nothing is sent.</p>
 {{end}}
 
 {{define "adminnav"}}

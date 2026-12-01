@@ -36,7 +36,7 @@ func indicatorFilter(q url.Values) (string, []any) {
 	if k := q.Get("kind"); oneOf(k, indicatorKinds) {
 		where = append(where, "ci.kind="+arg(k))
 	}
-	if s := strings.TrimSpace(q.Get("q")); s != "" {
+	if s := investigate.Refang(strings.TrimSpace(q.Get("q"))); s != "" {
 		where = append(where, "ci.value ILIKE "+arg("%"+strings.ReplaceAll(strings.ReplaceAll(strings.ToLower(s), `\`, `\\`), "%", `\%`)+"%"))
 	}
 	if ref := strings.TrimSpace(q.Get("case")); ref != "" {

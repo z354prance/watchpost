@@ -42,7 +42,7 @@ func (a *App) lookups(ctx context.Context, caseID int64) []Lookup {
 	return out
 }
 
-var lookupKinds = map[string]string{"dns": "DNS records", "rdap": "RDAP registration", "network": "IP network context", "reputation": "IP reputation"}
+var lookupKinds = map[string]string{"dns": "DNS records", "rdap": "RDAP registration", "network": "IP network context", "reputation": "IP reputation", "contacts": "Where to report"}
 
 func (a *App) lookupRun(w http.ResponseWriter, r *http.Request, u *User) {
 	c := a.caseFor(w, r, u)
@@ -153,7 +153,7 @@ func (a *App) startLookupsFor(caseID int64, rawTarget string, userID int64, kind
 
 func (a *App) runLookup(ctx context.Context, kind string, t investigate.Target) (any, error) {
 	cacheKey := "lookup:" + kind + ":" + t.Value
-	if kind == "dns" || kind == "rdap" || kind == "network" {
+	if kind == "dns" || kind == "rdap" || kind == "network" || kind == "contacts" {
 		if v, ok := a.cache.Get(ctx, cacheKey); ok {
 			var m map[string]any
 			if json.Unmarshal([]byte(v), &m) == nil {
@@ -173,6 +173,8 @@ func (a *App) runLookup(ctx context.Context, kind string, t investigate.Target) 
 		result, err = a.tools.Network(ctx, t.Value)
 	case "reputation":
 		result, err = a.tools.Reputation(ctx, t.Value)
+	case "contacts":
+		result, err = a.tools.WhereToReport(ctx, t)
 	}
 	if err == nil && kind != "reputation" {
 		if b, e := json.Marshal(result); e == nil && len(b) < 1<<20 {
@@ -201,4 +203,46 @@ func (a *App) urlTool(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 	}
 	a.render(w, r, u, "url_tool", "URL inspector", data)
+}
+
+var reportRoleNames = map[string]string{"registrar": "Registrar", "reseller": "Reseller", "registrant": "Registrant",
+	"hosting": "Hosting provider", "cdn": "CDN / proxy", "email": "Email provider", "dns": "DNS provider"}
+
+// reportTool is the standalone "Where to report" page: who to send an abuse
+// report to for any domain, URL, email address or IP. Defanged input is fine.
+// Nothing is saved.
+func (a *App) reportTool(w http.ResponseWriter, r *http.Request, u *User) {
+	data := map[string]any{"Section": "report"}
+	if r.Method == http.MethodPost {
+		raw := strings.TrimSpace(r.FormValue("target"))
+		data["Input"] = raw
+		kind := "domain"
+		if strings.Contains(investigate.Refang(raw), "@") && !strings.Contains(investigate.Refang(raw), "/") {
+			kind = "email"
+		}
+		target, err := investigate.TargetFor(kind, raw)
+		if err == nil && target.Kind == "ip" {
+			if addr, e := netip.ParseAddr(target.Value); e == nil && !investigate.IsPublic(addr.Unmap()) {
+				err = fmt.Errorf("%s is a private or reserved address; nothing to look up", target.Value)
+			}
+		}
+		if err == nil && !a.cache.Allow(r.Context(), fmt.Sprintf("lookup:user:%d", u.ID), 20, time.Minute) {
+			err = fmt.Errorf("Too many lookups in a short time. Wait a minute and try again.")
+		}
+		if err != nil {
+			data["Error"] = err.Error()
+		} else {
+			data["Target"] = target.Value
+			data["TargetKind"] = target.Kind
+			res, err := a.runLookup(r.Context(), "contacts", target)
+			if err != nil {
+				data["Error"] = err.Error()
+			} else if b, e := json.Marshal(res); e == nil {
+				var m map[string]any
+				_ = json.Unmarshal(b, &m)
+				data["Result"] = m
+			}
+		}
+	}
+	a.render(w, r, u, "report_tool", "Where to report", data)
 }

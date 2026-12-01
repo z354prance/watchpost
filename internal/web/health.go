@@ -153,7 +153,7 @@ func lookupHealth(c *Case, lookups []Lookup, subs []Subdomain, now time.Time) Lo
 }
 
 func kindOrder(k string) int {
-	return map[string]int{"dns": 0, "rdap": 1, "network": 2, "reputation": 3}[k]
+	return map[string]int{"dns": 0, "rdap": 1, "network": 2, "reputation": 3, "contacts": 4}[k]
 }
 
 // lookupRetry reruns every lookup that failed, got stuck, is out of date or

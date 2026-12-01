@@ -250,6 +250,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /cases/{ref}/exports/{id}", u(a.exportDownload))
 	mux.HandleFunc("POST /mentions/read", u(a.mentionsRead))
 	mux.HandleFunc("GET /calendar", u(a.calendar))
+	mux.HandleFunc("GET /tools/report", u(a.reportTool))
+	mux.HandleFunc("POST /tools/report", u(a.reportTool))
 	mux.HandleFunc("GET /tools/url", u(a.urlTool))
 	mux.HandleFunc("POST /tools/url", u(a.urlTool))
 	mux.HandleFunc("GET /letterheads/{id}/logo", u(a.letterheadLogo))

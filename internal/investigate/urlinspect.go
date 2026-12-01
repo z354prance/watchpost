@@ -53,6 +53,7 @@ func Defang(s string) string {
 }
 
 func InspectURL(raw string) (URLInspection, error) {
+	raw = Refang(raw)
 	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return URLInspection{}, errors.New("Paste a URL to inspect")
