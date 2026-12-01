@@ -31,12 +31,21 @@ type Case struct {
 	UpdatedAt  time.Time
 	Tags       []string
 	Watching   bool
+	// Where a case from a watched inbox came in, and its default letterhead.
+	InboxAddress string
+	InboxKind    string
+	LetterheadID int64
+}
+
+func (c *Case) InboxLabel() string {
+	return map[string]string{"abuse": "Abuse inbox", "compliance": "Compliance inbox", "other": "Inbox"}[c.InboxKind]
 }
 
 const caseCols = `c.id, c.ref, c.kind, c.title, c.target, c.summary, c.reporter, c.status, c.priority,
 	COALESCE(c.assignee_id,0), COALESCE(NULLIF(au.name,''), au.email, ''), COALESCE(NULLIF(cu.name,''), cu.email, ''),
 	COALESCE(c.due_on::text,''), c.outcome, c.closed_at, c.version, c.created_at, c.updated_at,
-	COALESCE((SELECT array_to_string(array_agg(tag ORDER BY tag), ',') FROM case_tags t WHERE t.case_id=c.id), '')`
+	COALESCE((SELECT array_to_string(array_agg(tag ORDER BY tag), ',') FROM case_tags t WHERE t.case_id=c.id), ''),
+	c.inbox_address, c.inbox_kind, COALESCE(c.letterhead_id,0)`
 
 const caseFrom = ` FROM cases c LEFT JOIN users au ON au.id=c.assignee_id LEFT JOIN users cu ON cu.id=c.created_by `
 
@@ -45,7 +54,8 @@ func scanCase(sc interface{ Scan(...any) error }) (*Case, error) {
 	var tags string
 	var closed sql.NullTime
 	err := sc.Scan(&c.ID, &c.Ref, &c.Kind, &c.Title, &c.Target, &c.Summary, &c.Reporter, &c.Status, &c.Priority,
-		&c.AssigneeID, &c.Assignee, &c.CreatedBy, &c.DueOn, &c.Outcome, &closed, &c.Version, &c.CreatedAt, &c.UpdatedAt, &tags)
+		&c.AssigneeID, &c.Assignee, &c.CreatedBy, &c.DueOn, &c.Outcome, &closed, &c.Version, &c.CreatedAt, &c.UpdatedAt, &tags,
+		&c.InboxAddress, &c.InboxKind, &c.LetterheadID)
 	if err != nil {
 		return nil, err
 	}

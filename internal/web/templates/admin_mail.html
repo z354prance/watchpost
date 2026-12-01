@@ -15,8 +15,8 @@
     </form>
     <section class="card flush">
       <h2 class="p16">Watched folders <a class="right btn sm" href="/mail-watches/new">Watch a folder</a></h2>
-      <table><thead><tr><th>Watch</th><th>Folder</th><th class="hide-sm">Owner</th><th>Status</th><th class="hide-sm">Cases (30 days)</th></tr></thead><tbody>
-        {{range $d.Watches}}<tr><td><a href="/mail-watches?open={{.ID}}">{{.Name}}</a></td><td class="small mono break">{{.FolderPath}}</td><td class="hide-sm">{{.Owner}}</td>
+      <table><thead><tr><th>Watch</th><th>Address</th><th class="hide-sm">Owner</th><th>Status</th><th class="hide-sm">Cases (30 days)</th></tr></thead><tbody>
+        {{range $d.Watches}}<tr><td><a href="/mail-watches?open={{.ID}}">{{.Name}}</a><div class="tiny mono">{{.FolderPath}}</div></td><td class="small">{{if .Address}}{{.Address}} <span class="tag inbox-{{.InboxKind}}">{{.InboxLabel}}</span>{{else}}<span class="empty">—</span>{{end}}</td><td class="hide-sm">{{.Owner}}</td>
           <td>{{if .Active}}<span class="chip ok plain">Watching</span>{{else}}<span class="chip closed">Paused</span>{{end}}{{if .Failures}} <span class="chip bad plain">{{.Failures}} failed</span>{{end}}</td><td class="hide-sm">{{.Created}}</td></tr>
         {{else}}<tr><td colspan="5" class="empty">No folders are watched yet.</td></tr>{{end}}
       </tbody></table>

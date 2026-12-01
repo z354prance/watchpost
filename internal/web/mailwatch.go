@@ -209,6 +209,9 @@ type MailWatch struct {
 	Failures     int
 	CreatedAt    time.Time
 	Created      int // cases opened in the last 30 days
+	Address      string
+	InboxKind    string
+	LetterheadID int64
 	Recent       []FolderItem
 }
 
@@ -219,13 +222,21 @@ type FolderItem struct {
 
 var watchCols = `w.id, w.name, w.owner_id, ` + who("u") + `, w.folder_id, w.folder_path, w.every_minutes, w.priority, COALESCE(w.group_id,0), w.assign_owner,
 	w.tags, COALESCE(w.checklist_id,0), w.start_after, w.active, w.next_check, w.last_check, w.last_note, w.failures, w.created_at,
-	(SELECT count(*) FROM mail_watch_items i WHERE i.watch_id=w.id AND i.outcome='created' AND i.handled_at > now() - interval '30 days')`
+	(SELECT count(*) FROM mail_watch_items i WHERE i.watch_id=w.id AND i.outcome='created' AND i.handled_at > now() - interval '30 days'),
+	w.address, w.inbox_kind, COALESCE(w.letterhead_id,0)`
+
+func (m *MailWatch) InboxLabel() string {
+	return map[string]string{"abuse": "Abuse inbox", "compliance": "Compliance inbox", "other": "Inbox"}[m.InboxKind]
+}
+
+var inboxKinds = []string{"abuse", "compliance", "other"}
 
 func scanWatch(sc interface{ Scan(...any) error }) (MailWatch, error) {
 	var m MailWatch
 	var last sql.NullTime
 	err := sc.Scan(&m.ID, &m.Name, &m.OwnerID, &m.Owner, &m.FolderID, &m.FolderPath, &m.EveryMinutes, &m.Priority, &m.GroupID, &m.AssignOwner,
-		&m.Tags, &m.ChecklistID, &m.StartAfter, &m.Active, &m.NextCheck, &last, &m.LastNote, &m.Failures, &m.CreatedAt, &m.Created)
+		&m.Tags, &m.ChecklistID, &m.StartAfter, &m.Active, &m.NextCheck, &last, &m.LastNote, &m.Failures, &m.CreatedAt, &m.Created,
+		&m.Address, &m.InboxKind, &m.LetterheadID)
 	m.LastCheck = nullTime(last)
 	return m, err
 }
@@ -289,8 +300,8 @@ func (a *App) mailWatchesPage(w http.ResponseWriter, r *http.Request, u *User) {
 func (a *App) mailWatchForm(w http.ResponseWriter, r *http.Request, u *User) {
 	ctx := r.Context()
 	data := map[string]any{"Section": "cases", "Priorities": priorities, "Groups": a.groups(ctx), "Checklists": a.checklistTemplates(ctx, true),
-		"Every": []int{5, 15, 30, 60}}
-	edit := &MailWatch{EveryMinutes: 15, Priority: "normal", Active: true, OwnerID: u.ID}
+		"Every": []int{5, 15, 30, 60}, "InboxKinds": inboxKinds, "Letterheads": a.letterheads(ctx, true)}
+	edit := &MailWatch{EveryMinutes: 15, Priority: "normal", Active: true, OwnerID: u.ID, InboxKind: "abuse"}
 	if id := formID(r.URL.Query().Get("id")); id > 0 {
 		m := a.mailWatch(ctx, id)
 		if !canManageWatch(u, m) {
@@ -300,7 +311,8 @@ func (a *App) mailWatchForm(w http.ResponseWriter, r *http.Request, u *User) {
 		edit = m
 	}
 	data["Edit"] = edit
-	client, _, err := a.mailClient(ctx, edit.OwnerID)
+	client, account, err := a.mailClient(ctx, edit.OwnerID)
+	data["Account"] = account
 	if err == nil {
 		cctx, cancel := context.WithTimeout(ctx, 40*time.Second)
 		defer cancel()
@@ -352,7 +364,8 @@ func (a *App) mailWatchSave(w http.ResponseWriter, r *http.Request, u *User) {
 	if m != nil {
 		owner = m.OwnerID
 	}
-	folderID, folderPath, _ := strings.Cut(r.FormValue("folder"), "|")
+	folderID, rest, _ := strings.Cut(r.FormValue("folder"), "|")
+	folderPath, folderOwner, _ := strings.Cut(rest, "|")
 	name := clip(strings.TrimSpace(r.FormValue("name")), 120)
 	if folderID == "" || folderPath == "" {
 		flashErr(w, "Choose a folder to watch.")
@@ -370,6 +383,25 @@ func (a *App) mailWatchSave(w http.ResponseWriter, r *http.Request, u *User) {
 	if !oneOf(prio, priorities) {
 		prio = "normal"
 	}
+	address := strings.ToLower(strings.TrimSpace(r.FormValue("address")))
+	if address == "" {
+		// The shared mailbox's own address, or the key owner's account.
+		address = strings.ToLower(folderOwner)
+		if address == "" {
+			if k := a.mailKeyInfo(ctx, owner); k != nil {
+				address = strings.ToLower(k.Account)
+			}
+		}
+	}
+	if address != "" && !bronkra.ValidAddress(address) {
+		flashErr(w, "Enter the address this inbox receives mail on, like abuse@example.com.")
+		http.Redirect(w, r, "/mail-watches/new", http.StatusSeeOther)
+		return
+	}
+	inboxKind := r.FormValue("inbox_kind")
+	if !oneOf(inboxKind, inboxKinds) {
+		inboxKind = "abuse"
+	}
 	var tags []string
 	for _, t := range strings.Split(r.FormValue("tags"), ",") {
 		if t = normTag(t); t != "" {
@@ -377,11 +409,11 @@ func (a *App) mailWatchSave(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 	}
 	args := []any{name, owner, clip(folderID, 200), clip(folderPath, 500), every, prio, nullID(formID(r.FormValue("group"))), r.FormValue("assign_owner") == "on",
-		strings.Join(tags, ","), nullID(formID(r.FormValue("checklist")))}
+		strings.Join(tags, ","), nullID(formID(r.FormValue("checklist"))), address, inboxKind, nullID(formID(r.FormValue("letterhead")))}
 	if id > 0 {
 		args = append(args, id)
 		_, err := a.db().ExecContext(ctx, `UPDATE mail_watches SET name=$1, owner_id=$2, folder_id=$3, folder_path=$4, every_minutes=$5, priority=$6, group_id=$7,
-			assign_owner=$8, tags=$9, checklist_id=$10, next_check=now() WHERE id=$11`, args...)
+			assign_owner=$8, tags=$9, checklist_id=$10, address=$11, inbox_kind=$12, letterhead_id=$13, next_check=now() WHERE id=$14`, args...)
 		if err != nil {
 			a.fail(w, err)
 			return
@@ -394,8 +426,9 @@ func (a *App) mailWatchSave(w http.ResponseWriter, r *http.Request, u *User) {
 			start = start.AddDate(0, 0, -7)
 		}
 		args = append(args, start, u.ID)
-		if err := a.db().QueryRowContext(ctx, `INSERT INTO mail_watches (name, owner_id, folder_id, folder_path, every_minutes, priority, group_id, assign_owner, tags, checklist_id, start_after, created_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`, args...).Scan(&id); err != nil {
+		if err := a.db().QueryRowContext(ctx, `INSERT INTO mail_watches (name, owner_id, folder_id, folder_path, every_minutes, priority, group_id, assign_owner, tags, checklist_id,
+			address, inbox_kind, letterhead_id, start_after, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`, args...).Scan(&id); err != nil {
 			a.fail(w, err)
 			return
 		}
@@ -605,7 +638,14 @@ func (a *App) importWatched(ctx context.Context, m *MailWatch, client *bronkra.C
 	if msgID != "" {
 		var caseID int64
 		var ref string
-		if db.QueryRowContext(ctx, `SELECT e.case_id, c.ref FROM emails e JOIN cases c ON c.id=e.case_id WHERE e.message_id=$1 ORDER BY e.id LIMIT 1`, msgID).Scan(&caseID, &ref) == nil {
+		var inbox string
+		if db.QueryRowContext(ctx, `SELECT e.case_id, c.ref, c.inbox_address FROM emails e JOIN cases c ON c.id=e.case_id WHERE e.message_id=$1 ORDER BY e.id LIMIT 1`, msgID).Scan(&caseID, &ref, &inbox) == nil {
+			if m.Address != "" && !strings.EqualFold(m.Address, inbox) {
+				// The same message was sent to more than one watched address.
+				a.event(ctx, caseID, 0, "also received", fmt.Sprintf("%s (%s)", m.Address, strings.ToLower(m.InboxLabel())))
+				record("duplicate", "Already in "+ref+"; noted that it also came in on "+m.Address, msgID, subject, an.From, caseID)
+				return "duplicate", nil
+			}
 			record("duplicate", "Already in "+ref, msgID, subject, an.From, caseID)
 			return "duplicate", nil
 		}
@@ -696,8 +736,12 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	if an.SentAt != nil {
 		when = *an.SentAt
 	}
-	summary := fmt.Sprintf("Opened automatically from the watched folder %s (Bronkra) for a message from %s, %s. The full email is under Correspondence.",
-		m.FolderPath, fallback(an.From, "an unknown sender"), when.In(a.tz).Format("Jan 2, 2006 3:04 PM MST"))
+	where := m.FolderPath
+	if m.Address != "" {
+		where = m.Address + " (" + strings.ToLower(m.InboxLabel()) + ", folder " + m.FolderPath + ")"
+	}
+	summary := fmt.Sprintf("Opened automatically from %s for a message from %s, %s. The full email is under Correspondence.",
+		where, fallback(an.From, "an unknown sender"), when.In(a.tz).Format("Jan 2, 2006 3:04 PM MST"))
 	if fresh != "" {
 		summary += "\n\n" + fresh
 	}
@@ -707,13 +751,15 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	}
 	var id int64
 	var ref string
-	err := a.db().QueryRowContext(ctx, `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, status, group_id)
-		VALUES ('WP-' || nextval('case_number_seq'), 'complaint', $1, '', $2, $3, $4, $5, $6, CASE WHEN $5::bigint IS NULL THEN 'new' ELSE 'investigating' END, $7)
-		RETURNING id, ref`, clip(subject, 200), clip(summary, 20000), clip(an.From, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID)).Scan(&id, &ref)
+	err := a.db().QueryRowContext(ctx, `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, status, group_id,
+		inbox_address, inbox_kind, letterhead_id)
+		VALUES ('WP-' || nextval('case_number_seq'), 'complaint', $1, '', $2, $3, $4, $5, $6, CASE WHEN $5::bigint IS NULL THEN 'new' ELSE 'investigating' END, $7, $8, $9, $10)
+		RETURNING id, ref`, clip(subject, 200), clip(summary, 20000), clip(an.From, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID),
+		m.Address, m.InboxKind, nullID(m.LetterheadID)).Scan(&id, &ref)
 	if err != nil {
 		return 0, err
 	}
-	for _, t := range append(strings.Split(m.Tags, ","), "watched-folder") {
+	for _, t := range append(strings.Split(m.Tags, ","), "watched-folder", m.InboxKind+"-inbox") {
 		if t = normTag(t); t != "" {
 			a.db().ExecContext(ctx, `INSERT INTO case_tags VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, t)
 		}
@@ -721,7 +767,7 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	if m.AssignOwner {
 		a.db().ExecContext(ctx, `INSERT INTO watches (case_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, m.OwnerID)
 	}
-	a.event(ctx, id, 0, "created", fmt.Sprintf("complaint case from the watched folder %s · %s", m.FolderPath, clip(subject, 120)))
+	a.event(ctx, id, 0, "created", fmt.Sprintf("complaint case from %s · %s", where, clip(subject, 120)))
 	if m.ChecklistID > 0 {
 		for _, t := range a.checklistTemplates(ctx, true) {
 			if t.ID == m.ChecklistID {

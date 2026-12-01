@@ -80,6 +80,14 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 			filterNote = map[string]string{"registrar": "Registrar", "network": "Hosting network"}[role] + ": " + v
 		}
 	}
+	if v := strings.ToLower(strings.TrimSpace(q.Get("inbox"))); v != "" {
+		where = append(where, "c.inbox_address="+arg(v))
+		filterNote = "Came in on " + v
+	}
+	if v := q.Get("inboxkind"); oneOf(v, inboxKinds) {
+		where = append(where, "c.inbox_kind="+arg(v))
+		filterNote = map[string]string{"abuse": "Abuse inboxes", "compliance": "Compliance inboxes", "other": "Other inboxes"}[v]
+	}
 	if v := q.Get("indicator"); v != "" {
 		if k, val, ok := strings.Cut(v, ":"); ok && oneOf(k, indicatorKinds) {
 			where = append(where, "EXISTS(SELECT 1 FROM case_indicators i WHERE i.case_id=c.id AND i.kind="+arg(k)+" AND i.value="+arg(val)+")")
@@ -108,7 +116,8 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	a.render(w, r, u, "cases", "Cases", map[string]any{"Section": "cases", "Cases": cases, "View": view, "Q": q,
 		"Kinds": kinds, "Statuses": statuses, "Priorities": priorities, "Views": a.caseViews(r.Context(), u), "Groups": a.groups(r.Context()),
-		"RawQuery": r.URL.RawQuery, "FilterNote": filterNote, "People": peopleOrNil(a, r), "Outcomes": outcomes})
+		"RawQuery": r.URL.RawQuery, "FilterNote": filterNote, "People": peopleOrNil(a, r), "Outcomes": outcomes,
+		"InboxKinds": a.inboxKindsInUse(r.Context()), "InboxKind": q.Get("inboxkind")})
 }
 
 func peopleOrNil(a *App, r *http.Request) []Person {
@@ -831,4 +840,20 @@ func (a *App) renderConflict(w http.ResponseWriter, r *http.Request, u *User, c 
 		WHERE e.case_id=$1 AND e.action IN ('updated','assigned','closed','reopened','transferred') ORDER BY e.id DESC LIMIT 1`, c.ID).Scan(&changedBy, &at)
 	a.renderCode(w, r, u, http.StatusConflict, "conflict", "Review changes · "+c.Ref, map[string]any{"Section": "cases", "Case": c, "Diff": diff, "Same": same,
 		"ChangedBy": changedBy, "At": at, "Tab": r.FormValue("tab")})
+}
+
+// inboxKindsInUse lists the kinds of watched inbox that have opened cases.
+func (a *App) inboxKindsInUse(ctx context.Context) []string {
+	var out []string
+	rows, err := a.db().QueryContext(ctx, `SELECT DISTINCT inbox_kind FROM cases WHERE inbox_kind <> '' ORDER BY 1`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var k string
+		rows.Scan(&k)
+		out = append(out, k)
+	}
+	return out
 }

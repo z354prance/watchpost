@@ -12,6 +12,7 @@
   <a href="/cases?view=closed" class="{{if eq $d.View "closed"}}on{{end}}">Closed</a>
   <a href="/cases?view=all" class="{{if eq $d.View "all"}}on{{end}}">All</a>
   {{if $d.Groups}}<a href="/cases?view=mygroups" class="{{if eq $d.View "mygroups"}}on{{end}}">My groups</a>{{end}}
+  {{range $d.InboxKinds}}<a href="/cases?view=active&amp;inboxkind={{.}}" class="{{if eq . $d.InboxKind}}on{{end}}">{{if eq . "compliance"}}Compliance inboxes{{else if eq . "abuse"}}Abuse inboxes{{else}}Other inboxes{{end}}</a>{{end}}
   {{range $d.Views}}<a href="/cases?{{.Query}}" class="saved{{if eq .Query $d.RawQuery}} on{{end}}" title="{{if .Mine}}Your saved view{{else}}Shared by {{.Owner}}{{end}}">★ {{.Name}}</a>{{end}}
 </div>
 <form class="card u4" method="get" action="/cases">

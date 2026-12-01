@@ -4,7 +4,7 @@
 <div class="head">
   <div class="grow">
     <h1>{{$c.Title}} {{template "status" $c.Status}}{{if ne $c.Priority "normal"}}<span class="chip {{$c.Priority}}">{{title $c.Priority}}</span>{{end}}</h1>
-    <div class="sub"><span class="ref">{{$c.Ref}}</span> · <span class="kind">{{$c.Kind}}</span>{{if $c.Target}} · <span class="mono break">{{$c.Target}}</span>{{end}} · opened <time datetime="{{iso $c.CreatedAt}}">{{date $c.CreatedAt}}</time> by {{$c.CreatedBy}}</div>
+    <div class="sub"><span class="ref">{{$c.Ref}}</span> · <span class="kind">{{$c.Kind}}</span>{{if $c.Target}} · <span class="mono break">{{$c.Target}}</span>{{end}} · opened <time datetime="{{iso $c.CreatedAt}}">{{date $c.CreatedAt}}</time>{{if $c.InboxAddress}} from <a href="/cases?view=all&amp;inbox={{$c.InboxAddress}}" title="{{$c.InboxLabel}}">{{$c.InboxAddress}}</a> <span class="tag inbox-{{$c.InboxKind}}">{{$c.InboxLabel}}</span>{{else}} by {{$c.CreatedBy}}{{end}}</div>
   </div>
   <div class="row-actions">
     <form method="post" action="{{$base}}/watch">{{template "csrf" $u}}<input type="hidden" name="return" value="{{$base}}?tab={{$d.Tab}}"><button class="btn">{{if $c.Watching}}Watching ✓{{else}}Watch{{end}}</button></form>
@@ -586,7 +586,7 @@
       <h2>Draft a letter</h2>
       <form method="post" action="{{$base}}/letters">{{template "csrf" $u}}
         <div class="field"><label for="tpl">Template</label><select id="tpl" name="template"><option value="">Blank letter</option>{{range $d.Templates}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select></div>
-        {{if gt (len $d.Letterheads) 1}}<div class="field"><label for="lhd">Letterhead</label><select id="lhd" name="letterhead"><option value="0">The template's letterhead</option>{{range $d.Letterheads}}<option value="{{.ID}}">{{.Name}}{{if .IsDefault}} (default){{end}}</option>{{end}}</select></div>{{end}}
+        {{if gt (len $d.Letterheads) 1}}<div class="field"><label for="lhd">Letterhead</label><select id="lhd" name="letterhead"><option value="0">Automatic{{if $c.LetterheadID}} (template, else this inbox's){{else}} (the template's){{end}}</option>{{range $d.Letterheads}}<option value="{{.ID}}">{{.Name}}{{if .IsDefault}} (default){{end}}</option>{{end}}</select></div>{{end}}
         <div class="field"><label for="rcpt">Recipient</label><input id="rcpt" type="text" name="recipient" placeholder="abuse@provider.example"></div>
         <button class="btn primary">Create draft</button>
       </form>

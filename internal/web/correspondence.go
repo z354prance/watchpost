@@ -221,6 +221,10 @@ func (a *App) letterCreate(w http.ResponseWriter, r *http.Request, u *User) {
 			}
 		}
 	}
+	if lhID == 0 {
+		// Cases from a watched inbox start on that inbox's letterhead.
+		lhID = c.LetterheadID
+	}
 	lh := a.letterhead(r.Context(), lhID)
 	recipient := clip(r.FormValue("recipient"), 300)
 	subject, body := "Re: "+c.Ref, "Hello "+fallback(recipient, "[recipient]")+",\n\n\n\nRegards,\n"+u.Display()+"\n"+lh.OrgName

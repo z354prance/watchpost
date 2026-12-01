@@ -338,6 +338,7 @@ func (c *Client) Text(ctx context.Context, id string) (string, error) {
 // Folder is a mail folder, including shared mounts.
 type Folder struct {
 	ID, Path, Name string
+	Owner          string // the shared mailbox's address, for shared mounts
 	Total          int
 	Shared         bool
 }
@@ -369,6 +370,9 @@ func (c *Client) Folders(ctx context.Context) ([]Folder, error) {
 				f.Shared = b
 			} else if firstString(o, "ownerEmail", "owner", "mountOwner") != "" || strings.Contains(id, ":") {
 				f.Shared = true
+			}
+			if owner := firstString(o, "ownerEmail", "owner", "mountOwner", "mailbox"); ValidAddress(owner) {
+				f.Owner = owner
 			}
 			out = append(out, f)
 		}
