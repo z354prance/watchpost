@@ -260,9 +260,10 @@ func (a *App) saveConversationEmail(ctx context.Context, in incoming) (savedEmai
 	}
 	if err == nil && !matched {
 		err = tx.QueryRowContext(ctx, `INSERT INTO emails (case_id, thread_id, direction, file_id, subject, from_addr, to_addr, cc_addr, sent_at, message_id,
-			in_reply_to, refs, body, attachments, created_by, remote_key, source_note) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
+			in_reply_to, refs, body, attachments, created_by, remote_key, source_note, thread_root, subject_key) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`,
 			in.CaseID, nullID(thread), dir, fileID, clip(an.Subject, 500), clip(an.From, 500), clip(an.To, 2000), clip(an.Cc, 2000), sentAt, clip(msgID, 500),
-			clip(an.InReplyTo, 500), clip(strings.Join(an.References, " "), 5000), body, att, nullID(in.UserID), clip(in.RemoteKey, 600), clip(in.SourceNote, 500)).Scan(&id)
+			clip(an.InReplyTo, 500), clip(strings.Join(an.References, " "), 5000), body, att, nullID(in.UserID), clip(in.RemoteKey, 600), clip(in.SourceNote, 500),
+			investigate.ThreadIndexRoot(an.ThreadIndex), clip(investigate.NormalizeSubject(an.Subject), 500)).Scan(&id)
 	}
 	if err != nil {
 		return savedEmail{}, "", err
@@ -281,4 +282,38 @@ func (a *App) saveConversationEmail(ctx context.Context, in incoming) (savedEmai
 	}
 	a.event(ctx, in.CaseID, in.UserID, verb, fmt.Sprintf("%s · %s", Email{From: an.From}.Sender(), clip(an.Subject, 120)))
 	return savedEmail{ID: id, Thread: thread, Dir: dir}, "", nil
+}
+
+// backfillSubjectKeys fills in the reply-matching subject for emails saved
+// before it was kept. It runs once at start-up, a batch at a time.
+func (a *App) backfillSubjectKeys(ctx context.Context) {
+	for i := 0; i < 200 && ctx.Err() == nil; i++ {
+		rows, err := a.db().QueryContext(ctx, `SELECT id, subject FROM emails WHERE subject_key='' AND subject<>'' ORDER BY id LIMIT 500`)
+		if err != nil {
+			return
+		}
+		type row struct {
+			id  int64
+			key string
+		}
+		var batch []row
+		for rows.Next() {
+			var id int64
+			var subj string
+			if rows.Scan(&id, &subj) == nil {
+				key := investigate.NormalizeSubject(subj)
+				if key == "" {
+					key = "-"
+				}
+				batch = append(batch, row{id, clip(key, 500)})
+			}
+		}
+		rows.Close()
+		if len(batch) == 0 {
+			return
+		}
+		for _, r := range batch {
+			a.db().ExecContext(ctx, `UPDATE emails SET subject_key=$2 WHERE id=$1`, r.id, r.key)
+		}
+	}
 }

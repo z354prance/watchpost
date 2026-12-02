@@ -263,7 +263,7 @@ func (a *App) runScheduler(ctx context.Context) {
 		if !indexed && a.db() != nil {
 			indexed = true
 			a.bg.Add(1)
-			go func() { defer a.bg.Done(); a.indexAll(ctx) }()
+			go func() { defer a.bg.Done(); a.backfillSubjectKeys(ctx); a.indexAll(ctx) }()
 		}
 		if time.Since(lastPurge) > time.Hour {
 			a.purgeBin(ctx)

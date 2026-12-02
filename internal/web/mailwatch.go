@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -661,6 +662,7 @@ func (a *App) importWatched(ctx context.Context, m *MailWatch, client *bronkra.C
 	}
 	// Part of a conversation already in a case: add it there.
 	var caseID int64
+	threadWhy := ""
 	outcome := "created"
 	// Bounces and other mail delivery notices only matter when they're about a
 	// message sent from a case; everything else from a mail system is ignored.
@@ -676,18 +678,9 @@ func (a *App) importWatched(ctx context.Context, m *MailWatch, client *bronkra.C
 		}
 		outcome = "added"
 		a.event(ctx, caseID, 0, "delivery notice", subject+" ("+dn.Reason+")")
-	} else if ids := append([]string{an.InReplyTo}, an.References...); len(ids) > 0 {
-		var clean []string
-		for _, x := range ids {
-			if x = strings.TrimSpace(x); x != "" {
-				clean = append(clean, x)
-			}
-		}
-		if len(clean) > 0 {
-			if db.QueryRowContext(ctx, `SELECT e.case_id FROM emails e JOIN cases c ON c.id=e.case_id WHERE e.message_id = ANY($1) ORDER BY e.id DESC LIMIT 1`, pqArray(clean)).Scan(&caseID) == nil {
-				outcome = "added"
-			}
-		}
+	} else if id, why := a.threadCase(ctx, m, an, msgID); id > 0 {
+		caseID, outcome = id, "added"
+		threadWhy = why
 	}
 	text := ""
 	var msg bronkra.Message
@@ -738,13 +731,121 @@ func (a *App) importWatched(ctx context.Context, m *MailWatch, client *bronkra.C
 	if truncated {
 		notes = append(notes, "message shortened by Bronkra")
 	}
+	if threadWhy != "" {
+		notes = append([]string{"added because " + threadWhy}, notes...)
+	}
 	var ref string
 	db.QueryRowContext(ctx, `SELECT ref FROM cases WHERE id=$1`, caseID).Scan(&ref)
 	record(outcome, strings.Join(notes, "; "), msgID, subject, an.From, caseID)
 	return outcome, nil
 }
 
-// caseFromEmail opens a complaint case for a new message in a watched folder.
+// ourAddresses lists the addresses mail is received on (every watched
+// inbox, and the key owner's account) and their domains, so they're never
+// mistaken for what a report is about or for the other side of a thread.
+func (a *App) ourAddresses(ctx context.Context, m *MailWatch) (addrs map[string]bool, domains map[string]bool) {
+	addrs, domains = map[string]bool{}, map[string]bool{}
+	add := func(x string) {
+		x = strings.ToLower(strings.TrimSpace(x))
+		if _, d, ok := strings.Cut(x, "@"); ok && d != "" {
+			addrs[x] = true
+			domains[d] = true
+		}
+	}
+	add(m.Address)
+	if rows, err := a.db().QueryContext(ctx, `SELECT address FROM mail_watches WHERE address<>''`); err == nil {
+		for rows.Next() {
+			var x string
+			if rows.Scan(&x) == nil {
+				add(x)
+			}
+		}
+		rows.Close()
+	}
+	if k := a.mailKeyInfo(ctx, m.OwnerID); k != nil {
+		add(k.Account)
+	}
+	return
+}
+
+var caseRefInSubject = regexp.MustCompile(`(?i)\bWP-\d{3,9}\b`)
+
+// threadCase finds the case a message belongs to, and says why:
+//  1. it shares a Message-ID with an email already on a case, in either
+//     direction (its In-Reply-To/References, or theirs);
+//  2. it has the same Outlook thread (Thread-Index) as one;
+//  3. its subject names a case (WP-1234);
+//  4. it's a reply ("Re:" or In-Reply-To) with the same subject, once
+//     Re:/Fwd:/[EXTERNAL] are removed, as an email on a case in the last 90
+//     days that the same outside person was on.
+func (a *App) threadCase(ctx context.Context, m *MailWatch, an investigate.EmailAnalysis, msgID string) (int64, string) {
+	db := a.db()
+	var ids []string
+	for _, x := range append([]string{an.InReplyTo, msgID}, an.References...) {
+		if x = strings.TrimSpace(x); x != "" {
+			ids = append(ids, x)
+		}
+	}
+	var caseID int64
+	if len(ids) > 0 && db.QueryRowContext(ctx, `SELECT e.case_id FROM emails e JOIN cases c ON c.id=e.case_id
+		WHERE e.message_id = ANY($1) OR (e.in_reply_to <> '' AND e.in_reply_to = ANY($1)) OR (e.refs <> '' AND string_to_array(e.refs, ' ') && $1::text[])
+		ORDER BY e.id DESC LIMIT 1`, pqArray(ids)).Scan(&caseID) == nil {
+		return caseID, "it's part of an email conversation already on the case"
+	}
+	if root := investigate.ThreadIndexRoot(an.ThreadIndex); root != "" && db.QueryRowContext(ctx, `SELECT e.case_id FROM emails e JOIN cases c ON c.id=e.case_id
+		WHERE e.thread_root=$1 AND e.sent_at > now() - interval '180 days' ORDER BY e.id DESC LIMIT 1`, root).Scan(&caseID) == nil {
+		return caseID, "it's in the same Outlook conversation as an email on the case"
+	}
+	for _, ref := range caseRefInSubject.FindAllString(an.Subject, 3) {
+		if db.QueryRowContext(ctx, `SELECT id FROM cases WHERE upper(ref)=upper($1)`, ref).Scan(&caseID) == nil {
+			return caseID, "its subject names " + strings.ToUpper(ref)
+		}
+	}
+	key := investigate.NormalizeSubject(an.Subject)
+	if len([]rune(key)) < 6 || !(investigate.LooksLikeReply(an.Subject) || an.InReplyTo != "") {
+		return 0, ""
+	}
+	ours, ourDomains := a.ourAddresses(ctx, m)
+	outside := map[string]bool{}
+	for _, list := range []string{an.From, an.To, an.Cc} {
+		for _, x := range parseAddrs(list) {
+			x = strings.ToLower(x)
+			_, d, _ := strings.Cut(x, "@")
+			if !ours[x] && !ourDomains[d] && x != "" {
+				outside[x] = true
+			}
+		}
+	}
+	if len(outside) == 0 {
+		return 0, ""
+	}
+	rows, err := db.QueryContext(ctx, `SELECT e.case_id, e.from_addr, e.to_addr, e.cc_addr FROM emails e JOIN cases c ON c.id=e.case_id
+		WHERE e.subject_key=$1 AND e.sent_at > now() - interval '90 days' ORDER BY e.id DESC LIMIT 50`, key)
+	if err != nil {
+		return 0, ""
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var from, to, cc string
+		if rows.Scan(&id, &from, &to, &cc) != nil {
+			continue
+		}
+		for _, list := range []string{from, to, cc} {
+			for _, x := range parseAddrs(list) {
+				if outside[strings.ToLower(x)] {
+					return id, "it replies to the same subject with " + strings.ToLower(x)
+				}
+			}
+		}
+	}
+	return 0, ""
+}
+
+// caseFromEmail opens a case for a new message in a watched folder, filled in
+// from what the message reports: the most likely reported domain (or IP) is
+// the target, the rest are listed, and the case is tagged with the kind of
+// abuse its words describe. With nothing to target it's a complaint case.
 func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.EmailAnalysis, subject, text string) (int64, error) {
 	body := text
 	if body == "" {
@@ -752,21 +853,68 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	}
 	fresh, _ := splitQuoted(body)
 	fresh = strings.TrimSpace(fresh)
-	if r := []rune(fresh); len(r) > 1500 {
-		fresh = string(r[:1500]) + "…"
-	}
 	when := time.Now()
 	if an.SentAt != nil {
 		when = *an.SentAt
 	}
+	ours, ourDomains := a.ourAddresses(ctx, m)
+	exclude := []string{}
+	for x := range ours {
+		exclude = append(exclude, x)
+	}
+	for d := range ourDomains {
+		exclude = append(exclude, d)
+	}
+	for _, list := range []string{an.From, an.To, an.Cc, an.ReplyTo} {
+		exclude = append(exclude, parseAddrs(list)...)
+	}
+	var links []string
+	for _, l := range an.Links {
+		links = append(links, l.URL)
+	}
+	rep := investigate.FindReported(subject, fresh, body, links, exclude)
+	kind, target := "complaint", ""
+	switch {
+	case len(rep.Domains) > 0:
+		kind, target = "domain", rep.Domains[0]
+	case len(rep.IPs) > 0:
+		kind, target = "ip", rep.IPs[0]
+	}
+	cats := investigate.AbuseCategories(subject + "\n" + fresh)
+
+	title := investigate.StripSubjectPrefixes(subject)
+	if title == "" {
+		title = "Email from " + fallback(an.From, "an unknown sender")
+	}
 	where := m.FolderPath
 	if m.Address != "" {
-		where = m.Address + " (" + strings.ToLower(m.InboxLabel()) + ", folder " + m.FolderPath + ")"
+		where = m.Address + " (" + strings.ToLower(m.InboxLabel()) + ")"
 	}
-	summary := fmt.Sprintf("Opened automatically from %s for a message from %s, %s. The full email is under Correspondence.",
-		where, fallback(an.From, "an unknown sender"), when.In(a.tz).Format("Jan 2, 2006 3:04 PM MST"))
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "Reported by %s to %s on %s. The sender and contents are as received and unverified; the full email is under Correspondence.",
+		fallback(an.From, "an unknown sender"), where, when.In(a.tz).Format("Jan 2, 2006 3:04 PM MST"))
+	if len(cats) > 0 {
+		fmt.Fprintf(&sb, "\n\nAppears to be about: %s.", strings.Join(cats, ", "))
+	}
+	if target != "" {
+		fmt.Fprintf(&sb, "\n\nReported %s: %s", map[string]string{"domain": "domain", "ip": "IP address"}[kind], target)
+		if kind == "domain" && len(rep.Domains) > 1 {
+			fmt.Fprintf(&sb, "\nOther domains in the email: %s", strings.Join(firstNStr(rep.Domains[1:], 10), ", "))
+		}
+		if len(rep.IPs) > 0 && kind != "ip" {
+			fmt.Fprintf(&sb, "\nIP addresses in the email: %s", strings.Join(rep.IPs, ", "))
+		}
+		if len(rep.URLs) > 0 {
+			fmt.Fprintf(&sb, "\nLinks in the email:\n- %s", strings.Join(firstNStr(rep.URLs, 10), "\n- "))
+		}
+	} else {
+		sb.WriteString("\n\nNo reported domain or IP address was found in the email, so this is a complaint case. Set the target once it's known.")
+	}
 	if fresh != "" {
-		summary += "\n\n" + fresh
+		if r := []rune(fresh); len(r) > 3000 {
+			fresh = string(r[:3000]) + "…"
+		}
+		sb.WriteString("\n\nMessage:\n" + fresh)
 	}
 	var assignee any
 	if m.AssignOwner {
@@ -776,13 +924,13 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	var ref string
 	err := a.db().QueryRowContext(ctx, `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, status, group_id,
 		inbox_address, inbox_kind, letterhead_id)
-		VALUES ('WP-' || nextval('case_number_seq'), 'complaint', $1, '', $2, $3, $4, $5, $6, CASE WHEN $5::bigint IS NULL THEN 'new' ELSE 'investigating' END, $7, $8, $9, $10)
-		RETURNING id, ref`, clip(subject, 200), clip(summary, 20000), clip(an.From, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID),
+		VALUES ('WP-' || nextval('case_number_seq'), $1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7::bigint IS NULL THEN 'new' ELSE 'investigating' END, $9, $10, $11, $12)
+		RETURNING id, ref`, kind, clip(title, 200), clip(target, 2000), clip(sb.String(), 20000), clip(an.From, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID),
 		m.Address, m.InboxKind, nullID(m.LetterheadID)).Scan(&id, &ref)
 	if err != nil {
 		return 0, err
 	}
-	for _, t := range append(strings.Split(m.Tags, ","), "watched-folder", m.InboxKind+"-inbox") {
+	for _, t := range append(append(strings.Split(m.Tags, ","), "watched-folder", m.InboxKind+"-inbox"), cats...) {
 		if t = normTag(t); t != "" {
 			a.db().ExecContext(ctx, `INSERT INTO case_tags VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, t)
 		}
@@ -790,7 +938,11 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	if m.AssignOwner {
 		a.db().ExecContext(ctx, `INSERT INTO watches (case_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, m.OwnerID)
 	}
-	a.event(ctx, id, 0, "created", fmt.Sprintf("complaint case from %s · %s", where, clip(subject, 120)))
+	what := "complaint case"
+	if target != "" {
+		what = kind + " case for " + target
+	}
+	a.event(ctx, id, 0, "created", fmt.Sprintf("%s from %s · %s", what, where, clip(subject, 120)))
 	if m.ChecklistID > 0 {
 		for _, t := range a.checklistTemplates(ctx, true) {
 			if t.ID == m.ChecklistID {
@@ -798,7 +950,22 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 			}
 		}
 	}
+	// The same lookups a hand-made case runs: DNS, RDAP and Where to report.
+	if target != "" {
+		lk := []string{"dns", "rdap", "contacts"}
+		if kind == "ip" {
+			lk = []string{"rdap", "network", "contacts"}
+		}
+		a.startLookups(id, kind, target, 0, lk)
+	}
 	return id, nil
+}
+
+func firstNStr(s []string, n int) []string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
 }
 
 // copyBronkraAttachments copies what Bronkra can hand over for a message

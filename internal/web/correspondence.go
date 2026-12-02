@@ -7,6 +7,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"github.com/z354prance/watchpost/internal/investigate"
 	"image"
 	_ "image/jpeg"
 	_ "image/png"
@@ -455,8 +456,8 @@ func (a *App) letterSent(w http.ResponseWriter, r *http.Request, u *User) {
 		thread = l.ThreadID
 	}
 	from := u.Display() + " <" + u.Email + ">"
-	if _, err := tx.Exec(`INSERT INTO emails (case_id, thread_id, direction, channel, letter_id, subject, from_addr, to_addr, sent_at, body, reply_due, followup_id, created_by)
-		VALUES ($1,$2,'sent',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`, c.ID, thread, ch, l.ID, l.Subject, from, l.Recipient, now, l.Body, due, followup, u.ID); err != nil {
+	if _, err := tx.Exec(`INSERT INTO emails (case_id, thread_id, direction, channel, letter_id, subject, from_addr, to_addr, sent_at, body, reply_due, followup_id, created_by, subject_key)
+		VALUES ($1,$2,'sent',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, c.ID, thread, ch, l.ID, l.Subject, from, l.Recipient, now, l.Body, due, followup, u.ID, investigate.NormalizeSubject(l.Subject)); err != nil {
 		a.fail(w, err)
 		return
 	}

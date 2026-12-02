@@ -27,6 +27,7 @@ type EmailAnalysis struct {
 	Cc          string            `json:"cc,omitempty"`
 	InReplyTo   string            `json:"in_reply_to,omitempty"`
 	References  []string          `json:"references,omitempty"`
+	ThreadIndex string            `json:"-"`
 	SentAt      *time.Time        `json:"sent_at,omitempty"`
 	BodyText    string            `json:"-"`
 	ReplyTo     string            `json:"reply_to,omitempty"`
@@ -104,6 +105,7 @@ func AnalyzeEmail(raw []byte) EmailAnalysis {
 	out.ReturnPath, out.Date, out.MessageID = h("Return-Path"), h("Date"), h("Message-Id")
 	out.Cc = h("Cc")
 	out.InReplyTo = strings.TrimSpace(msg.Header.Get("In-Reply-To"))
+	out.ThreadIndex = strings.TrimSpace(msg.Header.Get("Thread-Index"))
 	for _, id := range msgIDRe.FindAllString(msg.Header.Get("References")+" "+out.InReplyTo, 50) {
 		if !containsStr(out.References, id) {
 			out.References = append(out.References, id)
