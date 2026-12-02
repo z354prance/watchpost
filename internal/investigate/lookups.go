@@ -271,20 +271,7 @@ func (t *Tools) RDAP(ctx context.Context, target Target) (RDAPResult, error) {
 
 // registrableGuess trims subdomains for RDAP, which only knows registered
 // names. It keeps the last three labels for common two-part suffixes.
-func registrableGuess(host string) string {
-	labels := strings.Split(host, ".")
-	if len(labels) <= 2 {
-		return host
-	}
-	two := labels[len(labels)-2] + "." + labels[len(labels)-1]
-	switch two {
-	case "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.jp", "com.br", "com.mx", "co.za", "com.cn", "co.in":
-		if len(labels) >= 3 {
-			return strings.Join(labels[len(labels)-3:], ".")
-		}
-	}
-	return two
-}
+func registrableGuess(host string) string { return RegisteredDomain(host) }
 
 func summarizeRDAP(doc map[string]any) map[string]string {
 	out := map[string]string{}

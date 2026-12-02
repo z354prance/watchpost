@@ -873,10 +873,20 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 		links = append(links, l.URL)
 	}
 	rep := investigate.FindReported(subject, fresh, body, links, exclude)
-	kind, target := "complaint", ""
+	// The case opens on the root domain of the reported site (a subdomain
+	// or a page link is trimmed to it), keeping what the report wrote.
+	kind, target, reportedAs := "complaint", "", ""
 	switch {
 	case len(rep.Domains) > 0:
-		kind, target = "domain", rep.Domains[0]
+		host := rep.Domains[0]
+		kind, target = "domain", investigate.SiteDomain(host)
+		reportedAs = rep.AsSent[host]
+		if reportedAs == "" {
+			reportedAs = host
+		}
+		if investigate.Refang(reportedAs) == target {
+			reportedAs = "" // written exactly as the root domain
+		}
 	case len(rep.IPs) > 0:
 		kind, target = "ip", rep.IPs[0]
 	}
@@ -898,6 +908,15 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	}
 	if target != "" {
 		fmt.Fprintf(&sb, "\n\nReported %s: %s", map[string]string{"domain": "domain", "ip": "IP address"}[kind], target)
+		if reportedAs != "" {
+			fmt.Fprintf(&sb, "\nAs sent: %s", reportedAs)
+			if h := rep.Domains[0]; h != target && investigate.Refang(reportedAs) != h {
+				fmt.Fprintf(&sb, " (site %s)", h)
+			}
+		}
+		if kind == "domain" && investigate.OnPlatform(target) {
+			fmt.Fprintf(&sb, "\nThis site is hosted on %s; report it to the platform as well as the site's host.", investigate.RegisteredDomain(target))
+		}
 		if kind == "domain" && len(rep.Domains) > 1 {
 			fmt.Fprintf(&sb, "\nOther domains in the email: %s", strings.Join(firstNStr(rep.Domains[1:], 10), ", "))
 		}
@@ -923,10 +942,10 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	var id int64
 	var ref string
 	err := a.db().QueryRowContext(ctx, `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, status, group_id,
-		inbox_address, inbox_kind, letterhead_id)
-		VALUES ('WP-' || nextval('case_number_seq'), $1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7::bigint IS NULL THEN 'new' ELSE 'investigating' END, $9, $10, $11, $12)
+		inbox_address, inbox_kind, letterhead_id, reported_as)
+		VALUES ('WP-' || nextval('case_number_seq'), $1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7::bigint IS NULL THEN 'new' ELSE 'investigating' END, $9, $10, $11, $12, $13)
 		RETURNING id, ref`, kind, clip(title, 200), clip(target, 2000), clip(sb.String(), 20000), clip(an.From, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID),
-		m.Address, m.InboxKind, nullID(m.LetterheadID)).Scan(&id, &ref)
+		m.Address, m.InboxKind, nullID(m.LetterheadID), clip(reportedAs, 500)).Scan(&id, &ref)
 	if err != nil {
 		return 0, err
 	}
@@ -941,6 +960,9 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	what := "complaint case"
 	if target != "" {
 		what = kind + " case for " + target
+		if reportedAs != "" {
+			what += " (reported as " + reportedAs + ")"
+		}
 	}
 	a.event(ctx, id, 0, "created", fmt.Sprintf("%s from %s · %s", what, where, clip(subject, 120)))
 	if m.ChecklistID > 0 {
@@ -957,6 +979,11 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 			lk = []string{"rdap", "network", "contacts"}
 		}
 		a.startLookups(id, kind, target, 0, lk)
+		// A subdomain can be hosted apart from its root domain: look up
+		// where the reported site itself is hosted, too.
+		if kind == "domain" && rep.Domains[0] != target {
+			a.startLookups(id, "domain", rep.Domains[0], 0, []string{"dns", "contacts"})
+		}
 	}
 	return id, nil
 }

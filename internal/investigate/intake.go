@@ -105,6 +105,9 @@ type Reported struct {
 	Domains []string // hosts, e.g. login.evil.example
 	URLs    []string
 	IPs     []string
+	// AsSent is how each host first appeared in the message: the link or
+	// name exactly as written, defanged or not.
+	AsSent map[string]string
 }
 
 var (
@@ -128,17 +131,7 @@ var (
 var lowValue = map[string]bool{"linkedin.com": true, "facebook.com": true, "twitter.com": true, "x.com": true, "instagram.com": true, "youtube.com": true,
 	"microsoft.com": true, "apple.com": true, "tiktok.com": true, "github.com": true, "wikipedia.org": true, "bit.ly": false}
 
-func registrable(host string) string {
-	parts := strings.Split(host, ".")
-	if len(parts) <= 2 {
-		return host
-	}
-	// Two-level public suffixes like co.uk keep three labels.
-	if len(parts[len(parts)-2]) <= 3 && len(parts[len(parts)-1]) == 2 {
-		return strings.Join(parts[len(parts)-3:], ".")
-	}
-	return strings.Join(parts[len(parts)-2:], ".")
-}
+func registrable(host string) string { return RegisteredDomain(host) }
 
 // FindReported reads the subject, the new text of a message (without quoted
 // replies), the whole text and the links found in its HTML, and lists the
@@ -160,6 +153,15 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 	}
 	score := map[string]int{}
 	order := []string{}
+	asSent := map[string]string{}
+	remember := func(h, written string) {
+		if _, ok := asSent[h]; !ok {
+			if r := []rune(strings.TrimSpace(written)); len(r) > 300 {
+				written = string(r[:300]) + "…"
+			}
+			asSent[h] = strings.TrimSpace(written)
+		}
+	}
 	accept := func(h string) (string, bool) {
 		t, err := TargetFor("domain", h)
 		if err != nil || t.Kind != "domain" || !strings.Contains(t.Value, ".") {
@@ -177,6 +179,7 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 		if !ok {
 			return
 		}
+		remember(d, h)
 		if _, seen := score[d]; !seen {
 			order = append(order, d)
 		}
@@ -188,14 +191,20 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 	var urls []string
 	seenURL := map[string]bool{}
 	addURL := func(raw string, points int) {
-		raw = UnwrapLink(strings.TrimRight(Refang(raw), ".,;:!?)]}'\""))
+		written := strings.TrimRight(raw, ".,;:!?)]}'\"")
+		raw = UnwrapLink(Refang(written))
 		u, err := url.Parse(raw)
 		if err != nil {
 			return
 		}
-		if _, ok := accept(u.Hostname()); !ok {
+		d, ok := accept(u.Hostname())
+		if !ok {
 			return
 		}
+		if UnwrapLink(Refang(written)) != Refang(written) {
+			written = raw // a Safe Links-style wrapper: keep the real link
+		}
+		remember(d, written)
 		addHost(u.Hostname(), points)
 		if !seenURL[raw] && len(urls) < 25 {
 			seenURL[raw] = true
@@ -242,7 +251,7 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 		return 0
 	}
 	sort.SliceStable(urls, func(i, j int) bool { return hostScore(urls[i]) > hostScore(urls[j]) })
-	out := Reported{URLs: urls}
+	out := Reported{URLs: urls, AsSent: asSent}
 	if len(order) > 25 {
 		order = order[:25]
 	}

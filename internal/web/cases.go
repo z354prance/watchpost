@@ -103,7 +103,7 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 	search := investigate.Refang(strings.TrimSpace(q.Get("q")))
 	if search != "" {
 		like := arg("%" + strings.ReplaceAll(strings.ReplaceAll(search, `\`, `\\`), "%", `\%`) + "%")
-		where = append(where, "(c.search @@ plainto_tsquery('simple',"+arg(search)+") OR c.ref ILIKE "+like+" OR c.target ILIKE "+like+" OR c.title ILIKE "+like+
+		where = append(where, "(c.search @@ plainto_tsquery('simple',"+arg(search)+") OR c.ref ILIKE "+like+" OR c.target ILIKE "+like+" OR c.reported_as ILIKE "+like+" OR c.title ILIKE "+like+
 			" OR EXISTS(SELECT 1 FROM notes n WHERE n.case_id=c.id AND n.body ILIKE "+like+")"+
 			" OR EXISTS(SELECT 1 FROM files f WHERE f.case_id=c.id AND (f.sha256="+arg(strings.ToLower(search))+" OR f.name ILIKE "+like+"))"+
 			" OR EXISTS(SELECT 1 FROM email_analyses e WHERE e.case_id=c.id AND e.result::text ILIKE "+like+")"+

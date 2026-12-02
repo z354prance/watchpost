@@ -4,7 +4,7 @@
 <div class="head">
   <div class="grow">
     <h1>{{$c.Title}} {{template "status" $c.Status}}{{if ne $c.Priority "normal"}}<span class="chip {{$c.Priority}}">{{title $c.Priority}}</span>{{end}}</h1>
-    <div class="sub"><span class="ref">{{$c.Ref}}</span> · <span class="kind">{{$c.Kind}}</span>{{if $c.Target}} · <span class="mono break">{{$c.Target}}</span>{{end}} · opened <time datetime="{{iso $c.CreatedAt}}">{{date $c.CreatedAt}}</time>{{if $c.InboxAddress}} from <a href="/cases?view=all&amp;inbox={{$c.InboxAddress}}" title="{{$c.InboxLabel}}">{{$c.InboxAddress}}</a> <span class="tag inbox-{{$c.InboxKind}}">{{$c.InboxLabel}}</span>{{else}} by {{$c.CreatedBy}}{{end}}</div>
+    <div class="sub"><span class="ref">{{$c.Ref}}</span> · <span class="kind">{{$c.Kind}}</span>{{if $c.Target}} · <span class="mono break">{{$c.Target}}</span>{{end}}{{if $c.ReportedAs}} <span class="reported-as">(reported as <span class="mono break">{{$c.ReportedAs}}</span>)</span>{{end}} · opened <time datetime="{{iso $c.CreatedAt}}">{{date $c.CreatedAt}}</time>{{if $c.InboxAddress}} from <a href="/cases?view=all&amp;inbox={{$c.InboxAddress}}" title="{{$c.InboxLabel}}">{{$c.InboxAddress}}</a> <span class="tag inbox-{{$c.InboxKind}}">{{$c.InboxLabel}}</span>{{else}} by {{$c.CreatedBy}}{{end}}</div>
   </div>
   <div class="row-actions">
     <form method="post" action="{{$base}}/watch">{{template "csrf" $u}}<input type="hidden" name="return" value="{{$base}}?tab={{$d.Tab}}"><button class="btn">{{if $c.Watching}}Watching ✓{{else}}Watch{{end}}</button></form>
