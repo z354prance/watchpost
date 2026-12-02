@@ -133,6 +133,31 @@ var lowValue = map[string]bool{"linkedin.com": true, "facebook.com": true, "twit
 
 func registrable(host string) string { return RegisteredDomain(host) }
 
+var signOff = regexp.MustCompile(`(?im)^\s*(--\s*$|(best|kind|warm)?\s*regards\b|thanks?( you)?,?\s*$|many thanks|cheers,?\s*$|sincerely|yours (truly|faithfully)|mit freundlichen gr(ü|ue)(ß|ss)en|freundliche gr(ü|ue)(ß|ss)e|beste gr(ü|ue)(ß|ss)e|cordialement|saludos|atentamente|distinti saluti|cordiali saluti|met vriendelijke groet|med vänlig hälsning|pozdrawiam|s pozdravem|sent from my )`)
+
+// splitSignature separates a message's text from its sign-off and signature,
+// at the last sign-off line in the second half of the text.
+func splitSignature(text string) (body, signature string) {
+	locs := signOff.FindAllStringIndex(text, -1)
+	for i := len(locs) - 1; i >= 0; i-- {
+		if locs[i][0] >= len(text)/3 {
+			return text[:locs[i][0]], text[locs[i][0]:]
+		}
+	}
+	return text, ""
+}
+
+var officialTLD = regexp.MustCompile(`(?i)(^|\.)(gov|mil|edu|int|police\.uk|gov\.[a-z]{2}|gv\.[a-z]{2}|gouv\.[a-z]{2}|gob\.[a-z]{2}|govt\.[a-z]{2}|go\.[a-z]{2}|ac\.[a-z]{2}|edu\.[a-z]{2}|bund\.de|europa\.eu|polizei\.[a-z]{2,3}|police\.[a-z]{2,3}|justice\.[a-z]{2,3})$`)
+
+// officialDomain is a government, police, military or education domain:
+// in reports these are the reporter's own (a police signature, a court's
+// site), almost never what's reported. They're still listed, ranked last.
+func officialDomain(d string) bool { return officialTLD.MatchString(d) }
+
+// WeakTarget says a domain shouldn't be a case's target on its own: an
+// official (government, police, education) domain or a signature link site.
+func WeakTarget(d string) bool { return officialDomain(d) || lowValue[registrable(d)] }
+
 // FindReported reads the subject, the new text of a message (without quoted
 // replies), the whole text and the links found in its HTML, and lists the
 // domains, URLs and IPs it reports. Domains of the people on the message,
@@ -174,6 +199,12 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 		}
 		return d, true
 	}
+	// Each domain earns credit once per part of the message (subject, new
+	// text, links, whole text), at the best rate it earned there, so a brand
+	// repeated in a footer or a page of links can't outweigh the one site
+	// a report names.
+	source := ""
+	credited := map[string]int{}
 	addHost := func(h string, points int) {
 		d, ok := accept(h)
 		if !ok {
@@ -182,10 +213,19 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 		remember(d, h)
 		if _, seen := score[d]; !seen {
 			order = append(order, d)
+			score[d] = 0
 		}
-		if lowValue[registrable(d)] {
+		if lowValue[registrable(d)] || officialDomain(d) {
 			points = 0
 		}
+		key := source + "|" + d
+		if prev, ok := credited[key]; ok {
+			if points <= prev {
+				return
+			}
+			score[d] -= prev
+		}
+		credited[key] = points
 		score[d] += points
 	}
 	var urls []string
@@ -213,15 +253,22 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 	}
 	// Removed from the text once read so plain-domain matching doesn't count
 	// them twice.
-	scan := func(text string, weight int) {
+	scan := func(name, text string, weight int) {
 		if text == "" {
 			return
 		}
+		source = name
+		// Reporters defang what they report: a defanged link or name is the
+		// strongest sign of what the report is about.
 		for _, m := range urlInText.FindAllString(text, 100) {
-			addURL(m, 6*weight)
+			p := 6 * weight
+			if Refang(m) != m {
+				p += 60
+			}
+			addURL(m, p)
 		}
 		for _, m := range defangedHost.FindAllString(text, 50) {
-			addHost(m, 8*weight)
+			addHost(m, 8*weight+60)
 		}
 		for _, m := range emailInText.FindAllString(text, 50) {
 			// Addresses named in a report point at the domain only weakly.
@@ -235,12 +282,15 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 			addHost(m, 2*weight)
 		}
 	}
-	scan(subject, 4)
-	scan(fresh, 3)
+	body, signature := splitSignature(fresh)
+	scan("subject", subject, 4)
+	scan("fresh", body, 3)
+	scan("signature", signature, 0)
+	source = "links"
 	for _, l := range links {
 		addURL(l, 5)
 	}
-	scan(full, 1)
+	scan("full", full, 1)
 	sort.SliceStable(order, func(i, j int) bool { return score[order[i]] > score[order[j]] })
 	hostScore := func(raw string) int {
 		if u, err := url.Parse(raw); err == nil {

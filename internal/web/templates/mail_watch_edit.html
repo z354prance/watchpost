@@ -10,6 +10,18 @@
       {{if and $m.ID (not $d.Folders)}}<option value="{{$m.FolderID}}|{{$m.FolderPath}}|" selected>{{$m.FolderPath}}</option>{{end}}
     </select>
     <div class="hint">Folders inside shared inboxes are listed under their mailbox's address.</div></div>
+  <div class="fields cols2">
+    <div><label for="wj">Junk mail</label>
+      <select id="wj" name="junk">
+        <option value="strict"{{if or (not $m.ID) (eq $m.JunkFilter "strict")}} selected{{end}}>Strict: only open cases for mail that reads like a report</option>
+        <option value="standard"{{if eq $m.JunkFilter "standard"}} selected{{end}}>Standard: skip spam, newsletters and automatic replies</option>
+        <option value="off"{{if eq $m.JunkFilter "off"}} selected{{end}}>Off: open a case for every new message</option>
+      </select>
+      <div class="hint">Replies to existing cases are always added. Skipped mail is listed on the watch with <b>Open a case anyway</b>.</div></div>
+    <div><label for="wi">Never open cases from</label>
+      <textarea id="wi" name="ignore" rows="3" placeholder="news@vendor.example&#10;@marketing-tool.example">{{$m.IgnoreSenders}}</textarea>
+      <div class="hint">One address or @domain per line.</div></div>
+  </div>
   <label class="check mb14"><input type="checkbox" name="subfolders"{{if or (not $m.ID) $m.Subfolders}} checked{{end}}> Include the folders inside it (new mail filed into any subfolder is picked up too)</label>
   <div class="fields cols2">
     <div><label for="wa">Address it receives on</label><input id="wa" type="email" name="address" value="{{$m.Address}}" placeholder="{{if $d.Account}}e.g. abuse@… (blank: the mailbox's own address){{else}}abuse@example.com{{end}}"></div>

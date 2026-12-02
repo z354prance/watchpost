@@ -622,3 +622,6 @@ html[data-theme="dark"] { --sev-normal: #8fa2b3; --sev-low: #5d7083; }
   .admin-content .main-side { grid-template-columns: 1fr; }
 }
 .reported-as { color: var(--muted); font-size: 13px; }
+.item-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.item-actions form { margin: 0; }
+.tag.junk { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }

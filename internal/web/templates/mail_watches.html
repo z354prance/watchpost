@@ -1,6 +1,6 @@
 {{define "content"}}
 {{$d := .Data}}{{$u := .User}}
-<div class="head"><div class="grow"><h1>Watched folders</h1><div class="sub">Anyone can watch the Bronkra folders they can read with their own key; administrators see and manage everyone's. Watch one folder per address: abuse and compliance inboxes for each brand. Each new message in a watched Bronkra folder opens a complaint case, saves the email in the case's conversation and copies its screenshots and documents to evidence. Replies in the same conversation join the existing case.</div></div>
+<div class="head"><div class="grow"><h1>Watched folders</h1><div class="sub">Anyone can watch the Bronkra folders they can read with their own key; administrators see and manage everyone's. Watch one folder per address: abuse and compliance inboxes for each brand. Each new report in a watched folder opens a case on the reported domain, saves the email in the case's conversation and copies its screenshots and documents to evidence. Replies join their existing case. Junk (spam, newsletters, automatic replies and, on strict, anything that doesn't read like a report) is skipped and listed below, where you can still open a case for it.</div></div>
   {{if and $d.S.Enabled $d.Key}}<a class="btn primary" href="/mail-watches/new">Watch a folder</a>{{end}}</div>
 {{template "toolsnav" "watches"}}
 {{if not $d.S.Enabled}}<p class="notice">Company mail through Bronkra is turned off.{{if $u.IsAdmin}} Turn it on under <a href="/admin/mail">Admin → Mail</a>.{{else}} Ask an administrator to turn it on under Admin → Mail.{{end}}</p>
@@ -26,7 +26,12 @@
       <h3 class="mt14">Recent messages</h3>
       <table class="small"><thead><tr><th>Message</th><th>Result</th><th class="hide-sm">When</th></tr></thead><tbody>
       {{range .Recent}}<tr><td><b>{{short .Subject 80}}</b><div class="muted">{{.Sender}}</div></td>
-        <td>{{if .CaseRef}}<a href="/cases/{{.CaseRef}}?tab=correspondence">{{.CaseRef}}</a> {{end}}<span class="tag">{{if eq .Outcome "created"}}new case{{else if eq .Outcome "added"}}added to case{{else if eq .Outcome "duplicate"}}already in a case{{else}}{{.Outcome}}{{end}}</span>{{if .Note}}<div class="muted">{{.Note}}</div>{{end}}</td>
+        <td>{{if .CaseRef}}<a href="/cases/{{.CaseRef}}?tab=correspondence">{{.CaseRef}}</a> {{end}}<span class="tag{{if eq .Outcome "junk"}} junk{{end}}">{{if eq .Outcome "created"}}new case{{else if eq .Outcome "added"}}added to case{{else if eq .Outcome "duplicate"}}already in a case{{else if eq .Outcome "junk"}}skipped as junk{{else}}{{.Outcome}}{{end}}</span>{{if .Note}}<div class="muted">{{.Note}}</div>{{end}}
+          {{if or (eq .Outcome "junk") (eq .Outcome "skipped")}}{{if $.Data.CanManageOpen}}<div class="item-actions">
+            <form method="post" action="/mail-watches">{{template "csrf" $.User}}<input type="hidden" name="id" value="{{$.Data.Open.ID}}"><input type="hidden" name="action" value="import"><input type="hidden" name="item" value="{{.Key}}"><button class="btn sm">Open a case anyway</button></form>
+            {{if eq .Outcome "junk"}}<form method="post" action="/mail-watches">{{template "csrf" $.User}}<input type="hidden" name="id" value="{{$.Data.Open.ID}}"><input type="hidden" name="action" value="ignore"><input type="hidden" name="sender" value="{{.Sender}}"><button class="btn sm ghost">Ignore this sender</button></form>
+            <form method="post" action="/mail-watches">{{template "csrf" $.User}}<input type="hidden" name="id" value="{{$.Data.Open.ID}}"><input type="hidden" name="action" value="ignore"><input type="hidden" name="scope" value="domain"><input type="hidden" name="sender" value="{{.Sender}}"><button class="btn sm ghost">Ignore the domain</button></form>{{end}}
+          </div>{{end}}{{end}}</td>
         <td class="hide-sm nowrap">{{time .HandledAt}}</td></tr>
       {{else}}<tr><td colspan="3" class="empty">Nothing handled yet.</td></tr>{{end}}
       </tbody></table>
