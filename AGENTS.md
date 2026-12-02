@@ -23,4 +23,6 @@ Code conventions:
 - Letters can't be exported or recorded as sent while `[bracketed prompts]` or `{{fields}}` remain (`letterBlanks`).
 - Lookups must stay passive and must report failure as "unavailable", never as a clean result. "Where to report" never visits the site, so it can't follow website redirects; say so rather than fetching.
 - Typed targets go through `investigate.Refang` (via `TargetFor`) so defanged input like `example[.]com` works.
+- AI on incoming mail (`mailai.go`) writes up cases but treats the email as untrusted: targets must appear in the email, priority may only rise, and edits made by people win (version check). Keep those guards.
+- The sorter learns only from people's decisions (and, at half weight, rule skips), never from its own, so it can't reinforce itself.
 - Run `go vet ./... && go test ./...` before pushing.

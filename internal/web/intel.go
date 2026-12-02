@@ -348,6 +348,11 @@ func (a *App) caseBulk(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	n := 0
+	if eventAction == "closed" {
+		for _, id := range ids {
+			a.sorterTeach(ctx, "", id, "report", "closed", true)
+		}
+	}
 	for _, id := range ids {
 		q := `UPDATE cases SET ` + set + `, version=version+1, updated_at=now() WHERE id=$1`
 		args := []any{id}

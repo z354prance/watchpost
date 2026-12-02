@@ -8,6 +8,11 @@
   </div>
   <div class="row-actions">
     <form method="post" action="{{$base}}/watch">{{template "csrf" $u}}<input type="hidden" name="return" value="{{$base}}?tab={{$d.Tab}}"><button class="btn">{{if $c.Watching}}Watching ✓{{else}}Watch{{end}}</button></form>
+    {{if and $c.InboxAddress (ne $c.Status "closed")}}<details class="junk-menu"><summary class="btn ghost">This is junk mail</summary>
+      <form method="post" action="{{$base}}/junk" class="card junk-pop">{{template "csrf" $u}}
+        <p class="small">Moves {{$c.Ref}} to the recycle bin (an administrator can restore it) and teaches the sorter that mail like this is junk.</p>
+        {{with $c.Reporter}}<label class="check small"><input type="checkbox" name="ignore"> Never open cases from this sender again</label>{{end}}
+        <button class="btn danger sm">Move to recycle bin as junk</button></form></details>{{end}}
     {{if ne $c.AssigneeID $u.ID}}<form method="post" action="{{$base}}/claim">{{template "csrf" $u}}<button class="btn primary">Take this case</button></form>{{end}}
   </div>
 </div>

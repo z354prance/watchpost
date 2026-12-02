@@ -215,6 +215,7 @@ type MailWatch struct {
 	LetterheadID int64
 	Subfolders   bool
 	JunkFilter   string // off, standard or strict
+	AIWriteup    bool
 	IgnoreSenders string
 	Recent       []FolderItem
 }
@@ -227,7 +228,7 @@ type FolderItem struct {
 var watchCols = `w.id, w.name, w.owner_id, ` + who("u") + `, w.folder_id, w.folder_path, w.every_minutes, w.priority, COALESCE(w.group_id,0), w.assign_owner,
 	w.tags, COALESCE(w.checklist_id,0), w.start_after, w.active, w.next_check, w.last_check, w.last_note, w.failures, w.created_at,
 	(SELECT count(*) FROM mail_watch_items i WHERE i.watch_id=w.id AND i.outcome='created' AND i.handled_at > now() - interval '30 days'),
-	w.address, w.inbox_kind, COALESCE(w.letterhead_id,0), w.include_subfolders, w.junk_filter, w.ignore_senders`
+	w.address, w.inbox_kind, COALESCE(w.letterhead_id,0), w.include_subfolders, w.junk_filter, w.ignore_senders, w.ai_writeup`
 
 func (m *MailWatch) InboxLabel() string {
 	return map[string]string{"abuse": "Abuse inbox", "compliance": "Compliance inbox", "other": "Inbox"}[m.InboxKind]
@@ -240,7 +241,7 @@ func scanWatch(sc interface{ Scan(...any) error }) (MailWatch, error) {
 	var last sql.NullTime
 	err := sc.Scan(&m.ID, &m.Name, &m.OwnerID, &m.Owner, &m.FolderID, &m.FolderPath, &m.EveryMinutes, &m.Priority, &m.GroupID, &m.AssignOwner,
 		&m.Tags, &m.ChecklistID, &m.StartAfter, &m.Active, &m.NextCheck, &last, &m.LastNote, &m.Failures, &m.CreatedAt, &m.Created,
-		&m.Address, &m.InboxKind, &m.LetterheadID, &m.Subfolders, &m.JunkFilter, &m.IgnoreSenders)
+		&m.Address, &m.InboxKind, &m.LetterheadID, &m.Subfolders, &m.JunkFilter, &m.IgnoreSenders, &m.AIWriteup)
 	m.LastCheck = nullTime(last)
 	return m, err
 }
@@ -291,7 +292,8 @@ func (a *App) mailWatchesPage(w http.ResponseWriter, r *http.Request, u *User) {
 	if u.IsAdmin() {
 		owner = 0
 	}
-	data := map[string]any{"Section": "watches", "Watches": a.mailWatches(ctx, owner), "S": a.mailSettings(ctx), "Key": a.mailKeyInfo(ctx, u.ID)}
+	data := map[string]any{"Section": "watches", "Watches": a.mailWatches(ctx, owner), "S": a.mailSettings(ctx), "Key": a.mailKeyInfo(ctx, u.ID),
+		"Sorter": a.sorterStatus(ctx), "AIForMe": a.aiAvailable(ctx, u)}
 	if id := formID(r.URL.Query().Get("open")); id > 0 {
 		if m := a.mailWatch(ctx, id); canManageWatch(u, m) {
 			data["Open"] = m
@@ -398,6 +400,9 @@ func (a *App) mailWatchSave(w http.ResponseWriter, r *http.Request, u *User) {
 			http.Redirect(w, r, back, http.StatusSeeOther)
 			return
 		}
+		if key := r.FormValue("item"); key != "" {
+			a.sorterTeach(ctx, key, 0, "junk", "ignored sender", false)
+		}
 		list := cleanSenderList(m.IgnoreSenders + "\n" + sender)
 		a.db().ExecContext(ctx, `UPDATE mail_watches SET ignore_senders=$2 WHERE id=$1`, id, clip(list, 4000))
 		a.configChange(ctx, u, "watched folder ignore list", m.Name, m.IgnoreSenders, list)
@@ -461,11 +466,11 @@ func (a *App) mailWatchSave(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	args := []any{name, owner, clip(folderID, 200), clip(folderPath, 500), every, prio, nullID(formID(r.FormValue("group"))), r.FormValue("assign_owner") == "on",
 		strings.Join(tags, ","), nullID(formID(r.FormValue("checklist"))), address, inboxKind, nullID(formID(r.FormValue("letterhead"))),
-		r.FormValue("subfolders") == "on", junkLevel(r.FormValue("junk")), clip(cleanSenderList(r.FormValue("ignore")), 4000)}
+		r.FormValue("subfolders") == "on", junkLevel(r.FormValue("junk")), clip(cleanSenderList(r.FormValue("ignore")), 4000), r.FormValue("aiwriteup") == "on"}
 	if id > 0 {
 		args = append(args, id)
 		_, err := a.db().ExecContext(ctx, `UPDATE mail_watches SET name=$1, owner_id=$2, folder_id=$3, folder_path=$4, every_minutes=$5, priority=$6, group_id=$7,
-			assign_owner=$8, tags=$9, checklist_id=$10, address=$11, inbox_kind=$12, letterhead_id=$13, include_subfolders=$14, junk_filter=$15, ignore_senders=$16, next_check=now() WHERE id=$17`, args...)
+			assign_owner=$8, tags=$9, checklist_id=$10, address=$11, inbox_kind=$12, letterhead_id=$13, include_subfolders=$14, junk_filter=$15, ignore_senders=$16, ai_writeup=$17, next_check=now() WHERE id=$18`, args...)
 		if err != nil {
 			a.fail(w, err)
 			return
@@ -479,8 +484,8 @@ func (a *App) mailWatchSave(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 		args = append(args, start, u.ID)
 		if err := a.db().QueryRowContext(ctx, `INSERT INTO mail_watches (name, owner_id, folder_id, folder_path, every_minutes, priority, group_id, assign_owner, tags, checklist_id,
-			address, inbox_kind, letterhead_id, include_subfolders, junk_filter, ignore_senders, start_after, created_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING id`, args...).Scan(&id); err != nil {
+			address, inbox_kind, letterhead_id, include_subfolders, junk_filter, ignore_senders, ai_writeup, start_after, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING id`, args...).Scan(&id); err != nil {
 			a.fail(w, err)
 			return
 		}
@@ -739,15 +744,35 @@ func (a *App) importWatched(ctx context.Context, m *MailWatch, client *bronkra.C
 			text = msg.Text
 		}
 	}
+	fresh, _ := splitQuoted(fallback(text, an.BodyText))
+	feats := investigate.SorterFeatures(raw, subject, fresh)
+	sorterNote := ""
 	if caseID == 0 && !force {
-		fresh, _ := splitQuoted(fallback(text, an.BodyText))
 		if blocked := senderIgnored(m.IgnoreSenders, an.From); blocked != "" {
 			record("junk", "Not opened: "+blocked+" is on this watch's ignore list", msgID, subject, an.From, 0)
+			a.sorterSave(ctx, m.ID, watchKey(f), 0, feats, "junk", 0.5, "ignore list")
 			return "junk", nil
 		}
 		if m.JunkFilter != "off" {
-			if j := investigate.CheckJunk(raw, fresh, m.JunkFilter == "strict"); j.Junk {
+			j := investigate.CheckJunk(raw, fresh, m.JunkFilter == "strict")
+			model := a.sorterModel(ctx)
+			pj := -1.0
+			if model.Ready() {
+				pj = model.PJunk(feats)
+			}
+			lessons := fmt.Sprintf("%.0f", model.Docs[investigate.SortReport]+model.Docs[investigate.SortJunk])
+			switch {
+			case j.Junk && (j.Hard || pj < 0 || pj >= 0.10):
 				record("junk", "Not opened: "+j.Reason, msgID, subject, an.From, 0)
+				a.sorterSave(ctx, m.ID, watchKey(f), 0, feats, "junk", 0.5, "rules")
+				return "junk", nil
+			case j.Junk:
+				// The rules weren't sure (no report wording, or sales-like);
+				// the sorter has seen enough of your reports to keep it.
+				sorterNote = fmt.Sprintf("kept by the sorter (%.0f%% likely a report, from %s decisions) although %s", (1-pj)*100, lessons, j.Reason)
+			case pj >= 0.98 && !j.Hard:
+				record("junk", fmt.Sprintf("Not opened: the sorter is %.0f%% sure it's junk, from %s decisions by your team", pj*100, lessons), msgID, subject, an.From, 0)
+				a.sorterSave(ctx, m.ID, watchKey(f), 0, feats, "", 0, "sorter")
 				return "junk", nil
 			}
 		}
@@ -793,6 +818,16 @@ func (a *App) importWatched(ctx context.Context, m *MailWatch, client *bronkra.C
 	}
 	if threadWhy != "" {
 		notes = append([]string{"added because " + threadWhy}, notes...)
+	}
+	if sorterNote != "" {
+		notes = append([]string{sorterNote}, notes...)
+	}
+	if outcome == "created" {
+		label, w, src := "", 0.0, "opened"
+		if force {
+			label, w, src = "report", 1, "opened anyway"
+		}
+		a.sorterSave(ctx, m.ID, watchKey(f), caseID, feats, label, w, src)
 	}
 	var ref string
 	db.QueryRowContext(ctx, `SELECT ref FROM cases WHERE id=$1`, caseID).Scan(&ref)
@@ -929,7 +964,7 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	if body == "" {
 		body = an.BodyText
 	}
-	fresh, _ := splitQuoted(body)
+	fresh, quoted := splitQuoted(body)
 	fresh = strings.TrimSpace(fresh)
 	when := time.Now()
 	if an.SentAt != nil {
@@ -1024,11 +1059,12 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	}
 	var id int64
 	var ref string
+	var version int
 	err := a.db().QueryRowContext(ctx, `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, status, group_id,
 		inbox_address, inbox_kind, letterhead_id, reported_as)
 		VALUES ('WP-' || nextval('case_number_seq'), $1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7::bigint IS NULL THEN 'new' ELSE 'investigating' END, $9, $10, $11, $12, $13)
-		RETURNING id, ref`, kind, clip(title, 200), clip(target, 2000), clip(sb.String(), 20000), clip(an.From, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID),
-		m.Address, m.InboxKind, nullID(m.LetterheadID), clip(reportedAs, 500)).Scan(&id, &ref)
+		RETURNING id, ref, version`, kind, clip(title, 200), clip(target, 2000), clip(sb.String(), 20000), clip(an.From, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID),
+		m.Address, m.InboxKind, nullID(m.LetterheadID), clip(reportedAs, 500)).Scan(&id, &ref, &version)
 	if err != nil {
 		return 0, err
 	}
@@ -1068,6 +1104,8 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 			a.startLookups(id, "domain", rep.Domains[0], 0, []string{"dns", "contacts"})
 		}
 	}
+	a.startWriteup(writeupInput{CaseID: id, Version: version, Watch: m, Email: an, Subject: subject, Fresh: fresh, Quoted: quoted,
+		Rep: rep, Kind: kind, Target: target, ReportedAs: reportedAs, Summary: sb.String()})
 	return id, nil
 }
 

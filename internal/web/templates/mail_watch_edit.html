@@ -22,6 +22,7 @@
       <textarea id="wi" name="ignore" rows="3" placeholder="news@vendor.example&#10;@marketing-tool.example">{{$m.IgnoreSenders}}</textarea>
       <div class="hint">One address or @domain per line.</div></div>
   </div>
+  <label class="check mb14"><input type="checkbox" name="aiwriteup"{{if or (not $m.ID) $m.AIWriteup}} checked{{end}}> Have AI write up each new case (title, summary, request type, target, priority, deadline) when an AI key is available to the watch's owner</label>
   <label class="check mb14"><input type="checkbox" name="subfolders"{{if or (not $m.ID) $m.Subfolders}} checked{{end}}> Include the folders inside it (new mail filed into any subfolder is picked up too)</label>
   <div class="fields cols2">
     <div><label for="wa">Address it receives on</label><input id="wa" type="email" name="address" value="{{$m.Address}}" placeholder="{{if $d.Account}}e.g. abuse@… (blank: the mailbox's own address){{else}}abuse@example.com{{end}}"></div>

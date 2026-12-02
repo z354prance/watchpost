@@ -228,6 +228,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /cases/{ref}/close", u(a.caseClose))
 	mux.HandleFunc("POST /cases/{ref}/reopen", u(a.caseReopen))
 	mux.HandleFunc("POST /cases/{ref}/delete", adm(a.caseDelete))
+	mux.HandleFunc("POST /cases/{ref}/junk", u(a.caseJunk))
 	mux.HandleFunc("POST /cases/{ref}/followups", u(a.followupCreate))
 	mux.HandleFunc("POST /cases/{ref}/followups/{id}/done", u(a.followupDone))
 	mux.HandleFunc("POST /cases/{ref}/escalations", u(a.escalationCreate))

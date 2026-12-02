@@ -625,3 +625,8 @@ html[data-theme="dark"] { --sev-normal: #8fa2b3; --sev-low: #5d7083; }
 .item-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .item-actions form { margin: 0; }
 .tag.junk { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
+.junk-menu { position: relative; }
+.junk-menu > summary { list-style: none; cursor: pointer; }
+.junk-menu > summary::-webkit-details-marker { display: none; }
+.junk-pop { position: absolute; right: 0; top: calc(100% + 6px); width: 320px; z-index: 30; padding: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
+.junk-pop .check { margin: 8px 0 12px; }

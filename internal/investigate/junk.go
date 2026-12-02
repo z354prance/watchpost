@@ -17,6 +17,9 @@ type JunkCheck struct {
 	Junk   bool
 	Reason string
 	Report bool // reads like a report (feedback report or report wording)
+	// Hard: decided from headers or an unmistakable sign (automatic reply,
+	// spam verdict, mailing list), which the learning sorter never overrules.
+	Hard bool
 }
 
 var (
@@ -58,7 +61,7 @@ func CheckJunk(raw []byte, text string, strict bool) JunkCheck {
 		strings.Contains(strings.ToLower(h.Get("X-Auto-Response-Suppress")), "oof") && autoReplySubject.MatchString(subject) ||
 		autoReplySubject.MatchString(subject):
 		// Out-of-office and other automatic replies are never reports.
-		out.Junk, out.Reason = true, "an automatic reply"
+		out.Junk, out.Reason, out.Hard = true, "an automatic reply", true
 		return out
 	}
 
@@ -104,7 +107,7 @@ func CheckJunk(raw []byte, text string, strict bool) JunkCheck {
 	// Newsletters (security ones included) are full of words like "attack"
 	// and "threat", so mailing-list mail needs wording only a report uses.
 	if bulk != "" && !strong {
-		out.Junk, out.Reason = true, "it's a newsletter or marketing mail: "+bulk
+		out.Junk, out.Reason, out.Hard = true, "it's a newsletter or marketing mail: "+bulk, true
 		return out
 	}
 	// Otherwise mail that reads like a report is kept even when a filter
@@ -114,7 +117,7 @@ func CheckJunk(raw []byte, text string, strict bool) JunkCheck {
 	}
 	switch {
 	case spam != "":
-		out.Junk, out.Reason = true, "the mail server marked it as spam ("+spam+")"
+		out.Junk, out.Reason, out.Hard = true, "the mail server marked it as spam ("+spam+")", true
 	case marketingWords.MatchString(all):
 		out.Junk, out.Reason = true, "it reads like a sales or marketing pitch"
 	case strict:

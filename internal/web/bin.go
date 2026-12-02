@@ -133,3 +133,45 @@ func (a *App) purgeBin(ctx context.Context) {
 		a.event(ctx, 0, 0, "recycle bin removed case after "+itoa(binDays)+" days", ref)
 	}
 }
+
+// caseJunk is "This is junk mail" on a case a watched inbox opened: anyone
+// working the case can bin it, the sorter learns the mail was junk, and the
+// sender can be added to the watch's ignore list.
+func (a *App) caseJunk(w http.ResponseWriter, r *http.Request, u *User) {
+	c := a.caseFor(w, r, u)
+	if c == nil {
+		return
+	}
+	ctx := r.Context()
+	if c.InboxAddress == "" || c.Status == "closed" {
+		flashErr(w, "Only open cases from a watched inbox can be marked as junk mail.")
+		http.Redirect(w, r, caseURL(c, ""), http.StatusSeeOther)
+		return
+	}
+	reason := "Junk mail, marked by " + u.Display()
+	if _, err := a.db().ExecContext(ctx, `UPDATE case_rows SET deleted_at=now(), deleted_by=$1, delete_reason=$2 WHERE id=$3 AND deleted_at IS NULL`, u.ID, reason, c.ID); err != nil {
+		a.fail(w, err)
+		return
+	}
+	a.sorterTeach(ctx, "", c.ID, "junk", "marked junk", false)
+	a.event(ctx, c.ID, u.ID, "marked as junk mail", "moved to the recycle bin")
+	a.event(ctx, 0, u.ID, "marked case as junk mail", c.Ref+" · "+c.Title)
+	msg := c.Ref + " was moved to the recycle bin as junk mail."
+	if r.FormValue("ignore") == "on" {
+		var watchID int64
+		a.db().QueryRowContext(ctx, `SELECT COALESCE(watch_id,0) FROM sorter_examples WHERE case_id=$1 LIMIT 1`, c.ID).Scan(&watchID)
+		if watchID == 0 {
+			a.db().QueryRowContext(ctx, `SELECT watch_id FROM mail_watch_items WHERE case_id=$1 AND outcome='created' LIMIT 1`, c.ID).Scan(&watchID)
+		}
+		if m := a.mailWatch(ctx, watchID); m != nil {
+			if addrs := parseAddrs(c.Reporter); len(addrs) > 0 {
+				list := cleanSenderList(m.IgnoreSenders + "\n" + strings.ToLower(addrs[0]))
+				a.db().ExecContext(ctx, `UPDATE mail_watches SET ignore_senders=$2 WHERE id=$1`, m.ID, clip(list, 4000))
+				a.configChange(ctx, u, "watched folder ignore list", m.Name, m.IgnoreSenders, list)
+				msg += " Mail from " + strings.ToLower(addrs[0]) + " won't open cases on " + m.Name + "."
+			}
+		}
+	}
+	flash(w, msg)
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}

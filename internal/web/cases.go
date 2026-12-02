@@ -777,6 +777,7 @@ func (a *App) caseClose(w http.ResponseWriter, r *http.Request, u *User) {
 		a.db().ExecContext(ctx, `INSERT INTO decisions (case_id, author_id, category, rationale) VALUES ($1,$2,'Closure',$3)`, c.ID, u.ID, outcome+". "+reason)
 	}
 	a.event(ctx, c.ID, u.ID, "closed", outcome)
+	a.sorterTeach(ctx, "", c.ID, "report", "closed", true)
 	flash(w, c.Ref+" closed: "+outcome+".")
 	http.Redirect(w, r, caseURL(c, "decisions"), http.StatusSeeOther)
 }
