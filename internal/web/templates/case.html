@@ -480,7 +480,9 @@
 {{/* ───────────── Evidence ───────────── */}}
 {{define "tab-evidence"}}
 {{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
+{{$h := $d.Hydra}}{{if and $h $h.Waiting}}<span data-refresh="10" hidden></span>{{end}}
 <div class="grid main-side">
+  <div class="stack">
   <section class="card flush">
     <h2>Evidence <form class="right" method="post" action="{{$base}}/evidence/verify">{{template "csrf" $u}}<button class="btn sm" title="Recompute every file's SHA-256 from the stored bytes">Verify integrity</button></form></h2>
     <div class="mt12">
@@ -503,7 +505,40 @@
     {{else}}<p class="empty u10">No evidence yet.</p>{{end}}
     </div>
   </section>
+  {{if and $h $h.Items}}
+  <section class="card flush" id="captures">
+    <h2>Website captures</h2>
+    <table class="small mt12">
+      <thead><tr><th>Target</th><th>Viewed from</th><th>Status</th><th></th></tr></thead>
+      <tbody>{{range $h.Items}}
+      <tr><td class="mono break">{{short .Target 80}}{{if eq .Device "mobile"}} <span class="tag">phone</span>{{end}}<div class="tiny">{{.By}} · <time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></div></td>
+        <td>{{.CountryName}}</td>
+        <td><span class="chip {{.StatusClass}}">{{.StatusLabel}}</span>{{if eq .Status "failed"}}<div>{{.ReasonText}}</div>{{with .Detail}}<div class="tiny break">{{short . 160}}</div>{{end}}{{else if .Waiting}}{{with .Detail}}<div class="tiny">{{short . 120}}</div>{{end}}{{end}}</td>
+        <td class="nowrap">{{if eq .Status "failed"}}
+          <form method="post" action="{{$base}}/captures/{{.ID}}" class="inline">{{template "csrf" $u}}<input type="hidden" name="action" value="retry">
+            <select name="retry_country" aria-label="Country for the retry"><option value="">Same country</option>{{range $h.Countries}}<option value="{{.CC}}">{{.Country}}</option>{{end}}</select><button class="btn sm">Retry</button></form>{{end}}
+          <form method="post" action="{{$base}}/captures/{{.ID}}" class="inl">{{template "csrf" $u}}<input type="hidden" name="action" value="dismiss"><button class="linkbtn small"{{if .Waiting}}{{end}}>{{if .Waiting}}Cancel{{else}}Dismiss{{end}}</button></form></td></tr>
+      {{end}}</tbody>
+    </table>
+    <p class="tiny u10 mt8">Finished captures move into the evidence list above, with their SHA-256.</p>
+  </section>
+  {{end}}
+  </div>
   <aside class="stack">
+    {{if and $h $h.HydraOn}}
+    <section class="card" id="capture">
+      <h2>Capture screenshot</h2>
+      {{template "hydrahealth" $h}}
+      <form method="post" action="{{$base}}/captures">{{template "csrf" $u}}
+        {{with $h.Targets}}<div class="field"><div class="capture-targets">{{range .}}<label class="check small"><input type="checkbox" name="target" value="{{.Value}}"{{if .Checked}} checked{{end}}> <span class="mono break">{{short .Value 70}}</span> <span class="tiny">{{.Source}}</span></label>{{end}}</div></div>{{end}}
+        <div class="field"><label for="cap-extra">Another page or subdomain</label><textarea id="cap-extra" name="extra" class="mono minh60" placeholder="https://login.example.com/verify"></textarea><div class="hint">One per line. Only the exact page given is captured.</div></div>
+        <div class="field"><label for="cap-country">View from</label>{{template "hydracountry" (dict "Countries" $h.Countries "Sel" $h.DefaultCountry "Name" "country" "ID" "cap-country")}}</div>
+        <div class="field"><label for="cap-device">View as</label><select id="cap-device" name="device"><option value="desktop">Desktop</option><option value="mobile">Phone</option></select></div>
+        <button class="btn primary">Capture</button>
+      </form>
+      <p class="tiny mt12">Opened on Hydra's isolated capture server, never from company systems. The finished PNG is added here as evidence.</p>
+    </section>
+    {{end}}
     <section class="card">
       <h2>Add evidence</h2>
       <form method="post" action="{{$base}}/evidence" enctype="multipart/form-data">{{template "csrf" $u}}

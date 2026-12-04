@@ -92,6 +92,7 @@
 <nav class="tabs" aria-label="Tools">
   <a href="/tools/report" class="{{if eq . "report"}}on{{end}}">Where to report</a>
   <a href="/tools/url" class="{{if eq . "tools"}}on{{end}}">URL inspector</a>
+  <a href="/tools/hydra" class="{{if eq . "hydra"}}on{{end}}">Hydra</a>
   <a href="/indicators" class="{{if eq . "indicators"}}on{{end}}">Indicators</a>
   <a href="/mail-watches" class="{{if eq . "watches"}}on{{end}}">Watched folders</a>
 </nav>
@@ -125,3 +126,10 @@
 {{end}}
 
 {{define "intelnav"}}<nav class="tabs"><a href="/indicators" class="{{if eq . "indicators"}}on{{end}}">Indicators</a><a href="/providers" class="{{if eq . "providers"}}on{{end}}">Providers</a></nav>{{end}}
+
+{{define "hydracountry"}}{{if .Countries}}<select id="{{.ID}}" name="{{.Name}}">{{$sel := .Sel}}{{range .Countries}}<option value="{{.CC}}"{{if eq .CC $sel}} selected{{end}}>{{.Country}} · {{.Exits}} exit{{if ne .Exits 1}}s{{end}}</option>{{end}}</select>
+{{else}}<input id="{{.ID}}" type="text" name="{{.Name}}" value="{{.Sel}}" maxlength="2" pattern="[A-Za-z]{2}" title="Two-letter country code" required><div class="hint">The country list isn't available right now; type a two-letter code such as nl or jp.</div>{{end}}{{end}}
+
+{{define "hydrahealth"}}<p class="hydra-health small">{{with .Health}}<span class="chip ok">Capture server ready</span>{{if .TunnelDown}} <span class="chip bad">VPN tunnel down</span>{{end}}
+  <span class="muted">{{if or .Queued .Running}}{{.Running}} capturing, {{.Queued}} queued on the server{{else}}Idle{{end}} · {{.Workers}} at a time</span>
+  {{else}}<span class="chip bad">Capture server unreachable</span> <span class="muted">{{.HealthErr}}. New captures wait here and are sent when it's back.</span>{{end}}</p>{{end}}

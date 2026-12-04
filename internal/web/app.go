@@ -46,10 +46,13 @@ type App struct {
 	bg       sync.WaitGroup
 	bgCtx    context.Context
 	bgCancel context.CancelFunc
+
+	hydraWake      chan struct{} // nudges the Hydra loop after new captures
+	hydraCheckedAt time.Time     // last check for lost captures (loop goroutine only)
 }
 
 func New(logger *log.Logger, version string) (*App, error) {
-	a := &App{log: logger, version: version, tools: investigate.New()}
+	a := &App{log: logger, version: version, tools: investigate.New(), hydraWake: make(chan struct{}, 1)}
 	a.bgCtx, a.bgCancel = context.WithCancel(context.Background())
 	a.oidc = auth.NewProvider(auth.Config{
 		Issuer:      strings.TrimSpace(os.Getenv("OIDC_ISSUER")),
@@ -133,8 +136,9 @@ func (a *App) Start(ctx context.Context) {
 	db.ExecContext(ctx, `UPDATE lookups SET status='failed', error='Interrupted by a restart before it finished', completed_at=now() WHERE status='running'`)
 	db.ExecContext(ctx, `DELETE FROM sessions WHERE expires_at < now()`)
 	a.dbPtr.Store(db)
-	a.bg.Add(1)
+	a.bg.Add(2)
 	go a.runScheduler(a.bgCtx)
+	go a.runHydra(a.bgCtx)
 	a.log.Printf("database ready; cache: %s", map[bool]string{true: "Dragonfly add-on", false: "in-memory"}[a.cache.Remote()])
 }
 
@@ -254,6 +258,14 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /tools/report", u(a.reportTool))
 	mux.HandleFunc("POST /tools/report", u(a.reportTool))
 	mux.HandleFunc("GET /tools/url", u(a.urlTool))
+	mux.HandleFunc("GET /tools/hydra", u(a.hydraPage))
+	mux.HandleFunc("POST /tools/hydra", u(a.hydraSubmit))
+	mux.HandleFunc("POST /tools/hydra/action", u(a.hydraAction))
+	mux.HandleFunc("GET /tools/hydra/history", u(a.hydraHistory))
+	mux.HandleFunc("GET /tools/hydra/{id}/view", u(a.hydraView))
+	mux.HandleFunc("POST /tools/hydra/{id}/download", u(a.hydraDownloadOne))
+	mux.HandleFunc("POST /cases/{ref}/captures", u(a.caseCapture))
+	mux.HandleFunc("POST /cases/{ref}/captures/{id}", u(a.caseCaptureAction))
 	mux.HandleFunc("POST /tools/url", u(a.urlTool))
 	mux.HandleFunc("GET /letterheads/{id}/logo", u(a.letterheadLogo))
 
@@ -313,6 +325,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /mail-watches", u(a.mailWatchesPage))
 	mux.HandleFunc("GET /mail-watches/new", u(a.mailWatchForm))
 	mux.HandleFunc("POST /mail-watches", u(a.mailWatchSave))
+	mux.HandleFunc("GET /admin/hydra", adm(a.adminHydra))
 	mux.HandleFunc("GET /admin/ai", adm(a.adminAI))
 	mux.HandleFunc("POST /admin/ai", adm(a.adminAISave))
 	mux.HandleFunc("GET /admin", adm(a.adminOverview))

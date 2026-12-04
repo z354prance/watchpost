@@ -1,0 +1,36 @@
+{{define "content"}}
+{{$d := .Data}}{{$q := $d.Q}}
+<div class="head"><div class="grow"><h1>Hydra history</h1><div class="sub">The record of every capture that has left Hydra: downloaded, added to a case or dismissed. The images are gone; what was captured, when, from where, its SHA-256 and who took it where are kept.</div></div>
+  <a class="btn" href="/tools/hydra">Back to Hydra</a></div>
+{{template "toolsnav" "hydra"}}
+<form class="card u4" method="get" action="/tools/hydra/history">
+  <div class="fields filters">
+    <div><label for="hq">Target or SHA-256 contains</label><input id="hq" type="search" name="q" value="{{$q.Get "q"}}"></div>
+    <div><label for="hh">What happened</label><select id="hh" name="how"><option value="">Any</option>
+      <option value="downloaded"{{if eq ($q.Get "how") "downloaded"}} selected{{end}}>Downloaded</option>
+      <option value="linked"{{if eq ($q.Get "how") "linked"}} selected{{end}}>Added to a case</option>
+      <option value="dismissed"{{if eq ($q.Get "how") "dismissed"}} selected{{end}}>Dismissed</option></select></div>
+    <div><label for="hf">From</label><input id="hf" type="date" name="from" value="{{$q.Get "from"}}"></div>
+    <div><label for="ht">To</label><input id="ht" type="date" name="to" value="{{$q.Get "to"}}"></div>
+    <div><button class="btn">Filter</button></div>
+  </div>
+</form>
+<section class="card flush">
+  <table class="small">
+    <thead><tr><th>Target</th><th class="hide-sm">Viewed from</th><th class="hide-sm">Finished</th><th>SHA-256</th><th>What happened</th></tr></thead>
+    <tbody>
+    {{range $d.Items}}
+    <tr>
+      <td><span class="mono break">{{short .Target 80}}</span>{{if .CaseRef}}<div class="tiny">from case <a href="/cases/{{.CaseRef}}">{{.CaseRef}}</a></div>{{else if .BatchID}}<div class="tiny">batch {{.BatchID}}{{with .BatchLabel}} · {{.}}{{end}}</div>{{end}}<div class="tiny">requested by {{.By}}</div></td>
+      <td class="hide-sm">{{.CountryName}}{{with .Result.ExitIP}}<div class="tiny mono">{{.}}</div>{{end}}</td>
+      <td class="hide-sm nowrap">{{with .FinishedAt}}<time datetime="{{iso .}}">{{time .}}</time>{{else}}—{{end}}{{if and (eq .Status "dismissed") .Reason (ne .Reason "captured")}}<div class="tiny">{{.ReasonText}}</div>{{end}}</td>
+      <td class="mono break maxw220">{{if .SHA256}}{{.SHA256}}{{else}}<span class="empty">no image</span>{{end}}</td>
+      <td>{{if eq .Status "linked"}}Added to <a href="/cases/{{.LinkedRef}}?tab=evidence">{{.LinkedRef}}</a>{{else}}{{title .Status}}{{end}}
+        <div class="tiny">{{if .RemovedBy}}{{.RemovedBy}}{{else}}automatically{{end}} · {{with .RemovedAt}}<time datetime="{{iso .}}">{{time .}}</time>{{end}}</div></td>
+    </tr>
+    {{else}}<tr><td colspan="5" class="empty">Nothing matches.</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+<p class="tiny mt8">Showing up to 500, most recent first.</p>
+{{end}}

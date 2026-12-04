@@ -8,6 +8,17 @@
     if (msg && !window.confirm(msg)) e.preventDefault();
   });
 
+  // Forms that download a file and change the page's data (Hydra's
+  // "download and remove") reload the page a moment after submitting.
+  document.addEventListener("submit", function (e) {
+    var f = e.target;
+    if (e.defaultPrevented) return;
+    var act = f.querySelector("[data-bulk-action]");
+    if (f.hasAttribute("data-reload-after") || (f.hasAttribute("data-bulk-noun") && act && act.value === "download")) {
+      setTimeout(function () { location.reload(); }, 2500);
+    }
+  });
+
   // Copy buttons: <button data-copy="#id"> or data-copy-text="...".
   document.addEventListener("click", function (e) {
     var b = e.target.closest("[data-copy],[data-copy-text]");
@@ -27,10 +38,18 @@
   });
 
   // Refresh while lookups are running.
-  if (document.querySelector("[data-refresh]")) {
-    setTimeout(function () {
-      if (!document.querySelector("textarea:focus, input:focus") && !hasTyped()) location.reload();
-    }, 3000);
+  // data-refresh="10" waits that many seconds (default 3).
+  var refreshEl = document.querySelector("[data-refresh]");
+  if (refreshEl) {
+    var secs = parseInt(refreshEl.getAttribute("data-refresh"), 10) || 3;
+    var tryReload = function () {
+      if (document.querySelector("textarea:focus, input:focus, select:focus") || hasTyped() || document.querySelector("input[name=ids]:checked")) {
+        setTimeout(tryReload, secs * 1000);
+        return;
+      }
+      location.reload();
+    };
+    setTimeout(tryReload, secs * 1000);
   }
   function hasTyped() {
     var fields = document.querySelectorAll("textarea, input[type=text]");
@@ -152,7 +171,9 @@
     var boxes = function () { return document.querySelectorAll('input[name=ids][form="bulk"]'); };
     var actionSel = bulk.querySelector("[data-bulk-action]");
     var all = document.querySelector("[data-bulk-all]");
-    var labels = { assign: "Assign", tag: "Tag", group: "Move", status: "Change the status of", close: "Close" };
+    var labels = { assign: "Assign", tag: "Tag", group: "Move", status: "Change the status of", close: "Close",
+      download: "Download and remove", link: "Add to the case", retry: "Retry", dismiss: "Dismiss" };
+    var noun = bulk.getAttribute("data-bulk-noun") || "case";
     var sync = function () {
       var n = 0;
       boxes().forEach(function (b) { if (b.checked) n++; });
@@ -161,7 +182,7 @@
       var act = actionSel.value;
       bulk.querySelectorAll("[data-for]").forEach(function (el) { el.hidden = el.getAttribute("data-for") !== act; });
       bulk.querySelector("button").disabled = n === 0 || !act;
-      bulk.setAttribute("data-confirm", (labels[act] || "Change") + " " + n + " case" + (n === 1 ? "" : "s") + "?");
+      bulk.setAttribute("data-confirm", (labels[act] || "Change") + " " + n + " " + noun + (n === 1 ? "" : "s") + "?");
       if (all) all.checked = n > 0 && n === boxes().length;
     };
     document.addEventListener("change", function (e) {

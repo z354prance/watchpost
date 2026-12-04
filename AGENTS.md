@@ -25,4 +25,6 @@ Code conventions:
 - Typed targets go through `investigate.Refang` (via `TargetFor`) so defanged input like `example[.]com` works.
 - AI on incoming mail (`mailai.go`) writes up cases but treats the email as untrusted: targets must appear in the email, priority may only rise, and edits made by people win (version check). Keep those guards.
 - The sorter learns only from people's decisions (and, at half weight, rule skips), never from its own, so it can't reinforce itself.
+- Hydra (website screenshots) never fetches target sites from Watchpost; only the external capture server does. Images from it are untrusted until `checkPNG` and the SHA-256 match pass (`hydraClient.image`). Keep those checks before anything is stored, and keep its address and key admin-configured (environment), never user-supplied.
+- Hydra rows are the audit record: when an image leaves Hydra (downloaded, linked to a case, dismissed), clear `image` and set `removed_at`/`removed_by`; don't delete the row.
 - Run `go vet ./... && go test ./...` before pushing.

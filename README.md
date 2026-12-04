@@ -11,6 +11,7 @@ Watchpost is the team's abuse-investigation workspace. It is a ground-up rebuild
 | **Cases** | Domain, IP, URL, email and complaint cases. Owner, status, priority, due date, tags, linked cases. Edits are protected against conflicting saves. |
 | **Notes** | Append-only investigator notes, `@mentions` (the part of a teammate's email before the `@`), and pinned key findings. |
 | **Evidence** | Uploads up to 50 MiB, stored byte-for-byte in Postgres with SHA-256. Duplicate files trigger a warning. A one-click integrity re-check is available. |
+| **Website screenshots (Hydra)** | **Tools → Hydra** captures websites in bulk as seen from a chosen country, for evidence when a site hides itself from US visitors. Paste up to 1,000 domains, URLs or IPs (defanged is fine), with a default country and an optional per-line country code. Each one becomes a full-page PNG with a banner showing the address, the final URL after redirects, the UTC time, and the country, exit IP and VPN exit it was viewed from. Captured images wait in Hydra until someone downloads them (one PNG, or a ZIP), adds them to a case as evidence, or dismisses them. The image is then deleted and the record stays in **History** (target, time, where from, SHA-256, who took it where). Failed captures show why, and can be retried from another country. On a case, **Evidence → Capture screenshot** captures the case target, its subdomains and other domains and URLs on the case, or any page typed in, and the PNGs go straight into the case's evidence. |
 | **Investigation** | Passive DNS, RDAP (via rdap.org), IP network context (Team Cymru) and IP email reputation (SpamCop, with resolver controls). **Where to report** (run automatically with DNS and RDAP when a case is created, and available as a page under **Tools**) lists the registrar, reseller, registrant, hosting provider, email provider and DNS provider for a domain, URL, address or IP, with the abuse emails and phone numbers they publish in RDAP. CDNs in front of a site (Cloudflare, CloudFront, Akamai, Fastly and others) are flagged, because the report goes to the CDN, not the hidden host. Defanged input is accepted everywhere a target is typed: `example[.]com`, `example(.)com`, `example[dot]com`, `hxxps://`, `user[@]example[.]com`. Includes a URL inspector that never visits the link, and `.eml` / pasted-header analysis covering routing, authentication claims, links with mismatched text, and attachment hashes. |
 | **Scheduled collection** | Run DNS, RDAP, network-context or reputation lookups once at a set time, or every day or week, in the team time zone (daylight-saving aware). Results land on the case tagged *scheduled*. Runs are skipped while a case is closed, and late runs after downtime happen once, marked as late. Safe with several replicas: each due run is claimed once in Postgres. |
 | **Takedown tracking** | After a report, recheck a domain (or the host of a URL or email case) every 1–24 hours for 7–60 days with passive DNS, RDAP and network lookups. Records when it stops resolving, goes on registrar or registry hold, is no longer registered, or moves to another host or network. A takedown is confirmed when two checks in a row agree; unavailable lookups never count as down. Can start automatically when a letter is recorded as sent. |
@@ -32,7 +33,7 @@ Watchpost is the team's abuse-investigation workspace. It is a ground-up rebuild
 | **Admin** | Manage people, letter templates, several letterheads (each with its own logo; templates and letters can pick one, and sent letters keep their PDF), checklists, presets, note templates, groups and AI settings. Productivity report, a history of every settings change, a searchable activity record that can archive entries over 90 days old into a downloadable file, a storage page showing what the stored files use, and a recycle bin: deleted cases are hidden everywhere, can be restored for 30 days, and are then removed automatically. |
 | **Personal** | Account page with display name, light/dark/system theme, away status, signed-in sessions (sign out elsewhere) and an optional personal AI key. A phone action bar on case pages. |
 
-Website screenshots (including scheduled ones) and the built-in backup feature from AbuseDesk were left out on purpose. Vibe source-code apps can't run a sandboxed browser, and the Postgres add-on is durable across restarts and redeploys.
+The built-in backup feature from AbuseDesk was left out on purpose: the Postgres add-on is durable across restarts and redeploys. Website screenshots are back, through Hydra: Vibe source-code apps can't run a sandboxed browser, so pages are opened on a separate, isolated capture server and only the finished PNGs come into Watchpost (see *Optional: Hydra website screenshots* below).
 
 ## Deploy on Vibe (production)
 
@@ -112,6 +113,17 @@ What Bronkra can hand over: up to 30,000 characters of a message's source, image
 
 Watchpost only calls Bronkra's read tools (`mail_list_folders`, `folders_list`, `mail_search`, `mail_original`, `mail_get_message`, `mail_get_attachment_text`, `pictures_view`); the client refuses any other. Bronkra keys may only work from the company network; if Vibe can't reach Bronkra, checks report it and back off.
 
+### Optional: Hydra website screenshots
+
+Hydra needs its capture server: an external VPS that opens each page in a throwaway, network-less, locked-down browser container and sends all traffic through Mullvad VPN, choosing the exit country per capture. Watchpost never visits the captured sites itself.
+
+1. **Environment variables** (plain): `HYDRA_URL=https://<capture server IP>` and, optionally, `HYDRA_DEFAULT_COUNTRY` (two letters, default `de`).
+2. **Secret**: `HYDRA_API_KEY`, from `/etc/hydra/api.env` on the capture server. Remember that `PUT /secrets` replaces all secrets.
+3. Vibe must allow outbound HTTPS to the capture server's address.
+4. Push an empty commit to pick up the settings, then check **Admin → Hydra capture server**.
+
+How it works: captures are queued in Postgres, and the web process sends them to the server and collects results every few seconds. One replica does this at a time, by advisory lock. Every image is checked when it arrives: a complete, well-formed PNG within size limits, whose SHA-256 matches the server's record. Only then is it stored and deleted from the server. Before each capture, the server confirms the exit country and exact VPN exit through the same route. If they don't match, the capture fails instead of producing evidence from the wrong place. Captures that can't be sent are retried for a day, and the server deletes anything nobody collects after 7 days.
+
 ### Optional: ICANN document import
 
 **Library → Official ICANN documents** fetches documents from `www.icann.org`, `itp.cdn.icann.org` and `newgtlds.icann.org`. If Vibe blocks outbound traffic to those hosts, the import says it couldn't reach them; everything else keeps working.
@@ -132,6 +144,9 @@ For staging, use `vibe.staging.corporatetools.com`, the `*.staging.corporatetool
 | `TEAM_TIMEZONE` | optional | IANA zone for dates and due dates (default `UTC`). |
 | `AI_API_KEY` | optional (secret) | Company key for the AI assistant. |
 | `AI_ENCRYPTION_KEY` | optional (secret) | At least 32 characters. Enables personal AI keys. |
+| `HYDRA_URL` | optional | Hydra capture server, `https://…`. Hydra is off until this and the key are set. |
+| `HYDRA_API_KEY` | optional (secret) | Hydra capture server's API key (32+ characters). |
+| `HYDRA_DEFAULT_COUNTRY` | optional | Two-letter country Hydra uses when none is chosen (default `de`). |
 | `WATCHPOST_DEV_LOGIN` | **local only** | `true` enables a password-less sign-in form, but only when no OIDC settings are present. Never set it on Vibe. |
 
 ## Run locally

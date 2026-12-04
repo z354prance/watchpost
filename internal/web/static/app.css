@@ -630,3 +630,10 @@ html[data-theme="dark"] { --sev-normal: #8fa2b3; --sev-low: #5d7083; }
 .junk-menu > summary::-webkit-details-marker { display: none; }
 .junk-pop { position: absolute; right: 0; top: calc(100% + 6px); width: 320px; z-index: 30; padding: 16px; box-shadow: 0 8px 24px rgba(0,0,0,.12); }
 .junk-pop .check { margin: 8px 0 12px; }
+
+/* Hydra */
+.minh140 { min-height: 140px; }
+form.inl { display: inline; margin-left: 8px; }
+.hydra-health { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -8px 0 16px; }
+.capture-targets { max-height: 260px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+.capture-targets .check { margin-bottom: 4px; }

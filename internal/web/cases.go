@@ -339,6 +339,9 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 	if tab == "activity" {
 		data["Events"] = a.events(ctx, "WHERE e.case_id=$1 ORDER BY e.created_at DESC LIMIT 500", c.ID)
 	}
+	if tab == "evidence" {
+		data["Hydra"] = a.hydraCaseData(ctx, c)
+	}
 	if tab == "correspondence" {
 		data["Templates"] = a.templates(ctx, true)
 		data["Letterheads"] = a.letterheads(ctx, true)

@@ -30,6 +30,7 @@ var adminGroups = []adminGroup{
 	{"Connections", []adminLink{
 		{"ai", "AI connector", "/admin/ai", "The company AI provider and who may use it. The assistant only suggests; nothing is applied without a person."},
 		{"mail", "Email & watch folders", "/admin/mail", "Turn on read-only company mail through Bronkra and see every watched folder."},
+		{"hydra", "Hydra capture server", "/admin/hydra", "The external server that screenshots websites from a chosen country: its status, queue and recent failures."},
 	}},
 	{"System & records", []adminLink{
 		{"activity", "Audit & archives", "/admin/activity", "Who did what, searchable, with archive downloads."},

@@ -1,0 +1,95 @@
+{{define "content"}}
+{{$d := .Data}}{{$q := $d.Q}}{{$u := .User}}
+<div class="head"><div class="grow"><h1>Hydra</h1><div class="sub">Screenshot websites as they look from another country, in bulk. Each page is opened on an isolated external capture server and comes back as a PNG with a banner showing the address, the time and where it was viewed from.</div></div>
+  <a class="btn" href="/tools/hydra/history">History</a></div>
+{{template "toolsnav" "hydra"}}
+{{if not $d.HydraOn}}
+<section class="card"><h2>Not set up yet</h2>
+  <p>An administrator needs to add the capture server's settings in Vibe: <code>HYDRA_URL</code> as an environment variable and <code>HYDRA_API_KEY</code> as a secret. See <a href="/admin/hydra">Admin → Hydra capture server</a>.</p></section>
+{{else}}
+{{if $d.Waiting}}<span data-refresh="10" hidden></span>{{end}}
+{{template "hydrahealth" $d}}
+<div class="grid main-side">
+  <div class="stack">
+    <form class="card u4" method="get" action="/tools/hydra">
+      <div class="fields filters">
+        <div><label for="hq">Target contains</label><input id="hq" type="search" name="q" value="{{$q.Get "q"}}" placeholder="example.com"></div>
+        <div><label for="hs">Status</label><select id="hs" name="status"><option value="">Any</option>
+          {{range list "waiting" "captured" "failed"}}<option value="{{.}}"{{if eq ($q.Get "status") .}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
+        <div><label for="hc">Country</label><select id="hc" name="country"><option value="">Any</option>{{range $d.Countries}}<option value="{{.CC}}"{{if eq ($q.Get "country") .CC}} selected{{end}}>{{.Country}}</option>{{end}}</select></div>
+        <div><label for="hf">From</label><input id="hf" type="date" name="from" value="{{$q.Get "from"}}"></div>
+        <div><label for="ht">To</label><input id="ht" type="date" name="to" value="{{$q.Get "to"}}"></div>
+        {{with $q.Get "batch"}}<input type="hidden" name="batch" value="{{.}}">{{end}}
+        <div class="checks"><label class="check small"><input type="checkbox" name="mine" value="1"{{if eq ($q.Get "mine") "1"}} checked{{end}}> Only mine</label></div>
+        <div><button class="btn">Filter</button>{{if $q.Encode}} <a class="small" href="/tools/hydra">Clear</a>{{end}}</div>
+      </div>
+    </form>
+    {{with $d.Batch}}<p class="notice info">Showing batch {{.ID}}{{with .Label}} · {{.}}{{end}} from {{time .At}}. <a href="/tools/hydra">Show everything</a></p>{{end}}
+
+    <form id="bulk" method="post" action="/tools/hydra/action" class="bulkbar" data-bulk data-bulk-noun="capture" data-confirm="Apply this to the selected captures?">{{template "csrf" $u}}<input type="hidden" name="return" value="{{$d.Return}}">
+      <span class="small"><b data-bulk-count>0</b> selected</span>
+      <select name="action" aria-label="Action" data-bulk-action>
+        <option value="">Choose an action…</option>
+        <option value="download">Download and remove</option>
+        <option value="link">Add to a case…</option>
+        <option value="retry">Retry…</option>
+        <option value="dismiss">Dismiss</option>
+      </select>
+      <input type="text" name="case" placeholder="Case ID, e.g. WP-1234" aria-label="Case ID" data-for="link">
+      <select name="retry_country" aria-label="Country for the retry" data-for="retry"><option value="">Same country</option>{{range $d.Countries}}<option value="{{.CC}}">{{.Country}}</option>{{end}}</select>
+      <button class="btn sm primary">Apply</button>
+    </form>
+    <section class="card flush">
+      <table>
+        <thead><tr><th class="sel"><input type="checkbox" aria-label="Select all" data-bulk-all></th><th>Target</th><th class="hide-sm">Viewed from</th><th>Status</th><th class="hide-sm">Requested</th><th></th></tr></thead>
+        <tbody>
+        {{range $d.Items}}
+        <tr>
+          <td class="sel"><input type="checkbox" name="ids" value="{{.ID}}" form="bulk" aria-label="Select {{.Target}}"></td>
+          <td><span class="mono break">{{short .Target 90}}</span>{{if eq .Device "mobile"}} <span class="tag">mobile</span>{{end}}
+            {{if and .Result.FinalURL (ne .Result.FinalURL .Target)}}<div class="small muted break">→ {{short .Result.FinalURL 100}}</div>{{end}}{{with .Result.Title}}<div class="tiny">{{short . 90}}</div>{{end}}</td>
+          <td class="hide-sm small">{{.CountryName}}{{with .Result.ExitIP}}<div class="tiny mono">{{.}}</div>{{end}}</td>
+          <td><span class="chip {{.StatusClass}}">{{.StatusLabel}}</span>
+            {{if eq .Status "failed"}}<div class="small">{{.ReasonText}}</div>{{with .Detail}}<div class="tiny break">{{short . 160}}</div>{{end}}
+            {{else if .Waiting}}{{with .Detail}}<div class="tiny">{{short . 120}}</div>{{end}}
+            {{else if eq .Status "captured"}}<div class="tiny">{{bytes .Size}}{{if .Result.Truncated}} · cut off at the height limit{{end}}</div>{{end}}</td>
+          <td class="hide-sm small">{{.By}}<div class="tiny"><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time>{{if .BatchID}} · <a href="/tools/hydra?batch={{.BatchID}}">batch {{.BatchID}}</a>{{end}}</div></td>
+          <td class="nowrap">{{if eq .Status "captured"}}<a class="small" href="/tools/hydra/{{.ID}}/view" target="_blank" rel="noopener">View</a>
+            <form class="inl" method="post" action="/tools/hydra/{{.ID}}/download" data-reload-after>{{template "csrf" $u}}<button class="linkbtn small" title="Download the PNG; it is then removed from Hydra">Download</button></form>{{end}}</td>
+        </tr>
+        {{else}}<tr><td colspan="6" class="empty">{{if $q.Encode}}No captures match.{{else}}Nothing here yet. Paste some targets to start.{{end}}</td></tr>{{end}}
+        </tbody>
+      </table>
+    </section>
+    <p class="tiny mt8">Captured images stay here until someone downloads them, adds them to a case or dismisses them. Then the image is deleted and the record moves to <a href="/tools/hydra/history">History</a>. Showing up to 500, newest first.</p>
+  </div>
+
+  <aside class="stack">
+    <section class="card">
+      <h2>New batch</h2>
+      <form method="post" action="/tools/hydra">{{template "csrf" $u}}
+        <div class="field"><label for="targets">Targets</label>
+          <textarea id="targets" name="targets" class="mono minh140" required placeholder="example.com&#10;https://login.example.net/verify&#10;shop.example.org jp"></textarea>
+          <div class="hint">One per line: a domain, URL or IP. Defanged input like <span class="mono">example[.]com</span> is fine. Add a two-letter country code after a target to view that one from somewhere else. Only the exact page given is captured. Up to 1,000.</div></div>
+        <div class="field"><label for="country">Default country</label>{{template "hydracountry" (dict "Countries" $d.Countries "Sel" $d.DefaultCountry "Name" "country" "ID" "country")}}</div>
+        <div class="field"><label for="device">View as</label><select id="device" name="device"><option value="desktop">Desktop</option><option value="mobile">Phone</option></select></div>
+        <div class="field"><label for="label">Label <span class="muted">(optional)</span></label><input id="label" type="text" name="label" maxlength="120" placeholder="Ticket or incident"><div class="hint">Printed in each screenshot's banner with the batch number.</div></div>
+        <button class="btn primary">Capture</button>
+      </form>
+    </section>
+    {{if $d.Batches}}
+    <section class="card"><h2>Recent batches</h2>
+      <ul class="list small">{{range $d.Batches}}<li class="item-head"><span><a href="/tools/hydra?batch={{.ID}}">Batch {{.ID}}</a>{{with .Label}} · {{short . 30}}{{end}}<div class="tiny">{{.By}} · {{time .At}}</div></span>
+        <span class="right nowrap tiny">{{.Done}}/{{.Total}} done{{if .Waiting}} · {{.Waiting}} running{{end}}{{if .Fail}} · <span class="warn-text">{{.Fail}} failed</span>{{end}}</span></li>{{end}}</ul>
+    </section>
+    {{end}}
+    <section class="card"><h2>How it works</h2><ul class="list small">
+      <li>Pages are opened on an external server, never on company systems, in a throwaway locked-down browser.</li>
+      <li>The server confirms the exit country before each capture. If it can't, the capture fails instead of showing the wrong country.</li>
+      <li>Each image's SHA-256 is checked when it arrives and recorded with it.</li>
+      <li>Captures from a case go straight into that case's evidence. Use the case's <b>Evidence</b> tab.</li>
+    </ul></section>
+  </aside>
+</div>
+{{end}}
+{{end}}

@@ -44,6 +44,7 @@ func (a *App) adminStorage(w http.ResponseWriter, r *http.Request, u *User) {
 		sum("Policy library documents", "Official documents fetched into the library.", `SELECT count(*), COALESCE(sum(length(doc)),0) FROM library WHERE doc IS NOT NULL`),
 		sum("Activity archives", "Compressed activity older than 90 days.", `SELECT count(*), COALESCE(sum(length(data)),0) FROM audit_archives`),
 		sum("Letterhead logos", "", `SELECT count(*), COALESCE(sum(length(logo)),0) FROM letterheads WHERE logo IS NOT NULL`),
+		sum("Hydra images waiting", "Website captures in Tools → Hydra not yet downloaded, added to a case or dismissed.", `SELECT count(*), COALESCE(sum(length(image)),0) FROM hydra_captures WHERE image IS NOT NULL`),
 	}
 	var stored int64
 	for _, r := range rows {
