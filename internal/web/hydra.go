@@ -405,6 +405,7 @@ func (a *App) hydraCheckLost(ctx context.Context, c *hydraClient) {
 var hydraReasons = map[string]string{
 	"captured":               "Captured",
 	"unreachable":            "The site couldn't be loaded",
+	"not_resolving":          "The domain doesn't resolve: likely suspended or deleted",
 	"timeout":                "The page did not load in time",
 	"proxy_error":            "The exit in that country failed",
 	"blocked_destination":    "Private, local or internal address: not visited",
