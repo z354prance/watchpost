@@ -343,6 +343,32 @@ func (a *App) caseBulk(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 		flash(w, fmt.Sprintf("Tagged %d case(s) “%s”.", n, tag))
 		return
+	case "delete":
+		// Administrators only: move the cases to the recycle bin, where they
+		// can be restored for binDays days or removed for good.
+		if !u.IsAdmin() {
+			flashErr(w, "Only administrators can delete cases.")
+			return
+		}
+		reason := clip(strings.TrimSpace(r.FormValue("reason")), 500)
+		if reason == "" {
+			reason = "Deleted in bulk"
+		}
+		var refs []string
+		for _, id := range ids {
+			var ref, title string
+			if err := a.db().QueryRowContext(ctx, `UPDATE case_rows SET deleted_at=now(), deleted_by=$1, delete_reason=$2
+				WHERE id=$3 AND deleted_at IS NULL RETURNING ref, title`, u.ID, reason, id).Scan(&ref, &title); err != nil {
+				continue
+			}
+			refs = append(refs, ref)
+			a.event(ctx, id, u.ID, "moved case to recycle bin", reason+" (bulk)")
+		}
+		if len(refs) > 0 {
+			a.event(ctx, 0, u.ID, "moved case to recycle bin", fmt.Sprintf("%d case(s) in bulk: %s · %s", len(refs), clip(strings.Join(refs, ", "), 1500), reason))
+		}
+		flash(w, fmt.Sprintf("Moved %d case(s) to the recycle bin. Administrators can restore them for %d days, or empty the bin under Admin → Recycle bin to remove them for good.", len(refs), binDays))
+		return
 	default:
 		flashErr(w, "Choose what to do with the selected cases.")
 		return
