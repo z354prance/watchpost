@@ -77,3 +77,35 @@ func (a *App) hydraAlertFor(u *User, section string) *HydraAlert {
 	}
 	return nil
 }
+
+// HydraProgress is the "what's happening" line on the Hydra page.
+type HydraProgress struct {
+	Now, Line, Sending int
+	Workers            int
+	AvgS               int
+	LeftMin            int // rough minutes until everything is done
+}
+
+func (a *App) hydraProgress(ctx context.Context) *HydraProgress {
+	p := &HydraProgress{}
+	a.db().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE status='queued' AND started_at IS NOT NULL),
+		count(*) FILTER (WHERE status='queued' AND started_at IS NULL), count(*) FILTER (WHERE status='pending')
+		FROM hydra_captures WHERE status IN ('pending','queued')`).Scan(&p.Now, &p.Line, &p.Sending)
+	// How long captures have been taking lately, from the server's own timings.
+	var avg float64
+	a.db().QueryRowContext(ctx, `SELECT COALESCE(avg((result->>'duration_s')::float), 0) FROM (
+		SELECT result FROM hydra_captures WHERE result ? 'duration_s' AND finished_at > now() - interval '2 days'
+		ORDER BY finished_at DESC LIMIT 50) r`).Scan(&avg)
+	p.AvgS = int(avg + 0.5)
+	if p.AvgS == 0 {
+		p.AvgS = 60
+	}
+	p.Workers = 3
+	if h, _ := a.hydraHealth(ctx, false); h != nil && h.Workers > 0 {
+		p.Workers = h.Workers
+	}
+	left := p.Now + p.Line + p.Sending
+	rounds := (left + p.Workers - 1) / p.Workers
+	p.LeftMin = (rounds*p.AvgS + 59) / 60
+	return p
+}

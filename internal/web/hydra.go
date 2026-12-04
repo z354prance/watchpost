@@ -71,6 +71,7 @@ func (a *App) hydraTick(ctx context.Context) {
 	defer cancel()
 	a.hydraSend(tctx, client)
 	a.hydraCollect(tctx, client)
+	a.hydraMarkRunning(tctx, client)
 	if time.Since(a.hydraCheckedAt) > 10*time.Minute {
 		a.hydraCheckLost(tctx, client)
 		a.hydraCheckedAt = time.Now()
@@ -203,6 +204,25 @@ func (a *App) hydraCollect(ctx context.Context, c *hydraClient) {
 			return
 		}
 	}
+}
+
+// hydraMarkRunning notes which sent captures the server has started, so the
+// pages can tell "capturing now" from "in line".
+func (a *App) hydraMarkRunning(ctx context.Context, c *hydraClient) {
+	list, err := c.running(ctx)
+	if err != nil {
+		return
+	}
+	var ids []int64
+	for _, r := range list {
+		if id, ok := hydraIDFromClient(r.ClientID); ok {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	a.db().ExecContext(ctx, `UPDATE hydra_captures SET started_at=now() WHERE id = ANY($1::bigint[]) AND status='queued' AND started_at IS NULL`, int64Array(ids))
 }
 
 // HydraResult is what the capture server reports about a capture.

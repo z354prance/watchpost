@@ -236,6 +236,15 @@ func (c *hydraClient) finished(ctx context.Context, limit int) ([]hydraRemote, e
 	return out.Captures, err
 }
 
+// running lists the captures the server is working on right now.
+func (c *hydraClient) running(ctx context.Context) ([]hydraRemote, error) {
+	var out struct {
+		Captures []hydraRemote `json:"captures"`
+	}
+	err := c.getJSON(ctx, "/v1/captures?status=running&limit=50", &out)
+	return out.Captures, err
+}
+
 func (c *hydraClient) get(ctx context.Context, id string) (hydraRemote, error) {
 	var out hydraRemote
 	err := c.getJSON(ctx, "/v1/captures/"+url.PathEscape(id), &out)

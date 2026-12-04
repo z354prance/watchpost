@@ -531,7 +531,7 @@
       <tbody>{{range $h.Items}}
       <tr><td class="mono break">{{short .Target 80}}{{if eq .Device "mobile"}} <span class="tag">phone</span>{{end}}{{if .CompareGroup}} <a class="tiny" href="{{$base}}/captures/compare/{{.CompareGroup}}">compare</a>{{end}}<div class="tiny">{{.By}} · <time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></div></td>
         <td>{{.CountryName}}</td>
-        <td><span class="chip {{.StatusClass}}">{{.StatusLabel}}</span>{{if eq .Status "failed"}}<div>{{.ReasonText}}</div>{{with .Detail}}<div class="tiny break">{{short . 160}}</div>{{end}}{{else if .Waiting}}{{with .Detail}}<div class="tiny">{{short . 120}}</div>{{end}}{{end}}</td>
+        <td><span class="chip {{.StatusClass}}">{{.StatusLabel}}</span>{{if eq .Status "failed"}}<div>{{.ReasonText}}</div>{{with .ExtraDetail}}<div class="tiny break">{{short . 160}}</div>{{end}}{{else if .Waiting}}{{with .Detail}}<div class="tiny">{{short . 120}}</div>{{end}}{{end}}</td>
         <td class="nowrap">{{if eq .Status "failed"}}
           <form method="post" action="{{$base}}/captures/{{.ID}}" class="inline">{{template "csrf" $u}}<input type="hidden" name="action" value="retry">
             <select name="retry_country" aria-label="Country for the retry"><option value="">Same country</option>{{range $h.Countries}}<option value="{{.CC}}">{{.Country}}</option>{{end}}</select><button class="btn sm">Retry</button></form>{{end}}

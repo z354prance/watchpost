@@ -40,12 +40,29 @@ type HydraItem struct {
 	RemovedAt    *time.Time
 	RemovedBy    string
 	LinkedRef    string
-	CompareGroup int64 // captures of the same page from several countries
+	StartedAt    *time.Time // when the server started it (nil: still in line)
+	CompareGroup int64      // captures of the same page from several countries
 	EvidenceID   int64
 	HasImage     bool
 }
 
 func (h HydraItem) ReasonText() string { return hydraReasonText(h.Reason) }
+
+// ExtraDetail is the server's detail when it adds something to ReasonText.
+func (h HydraItem) ExtraDetail() string {
+	norm := func(s string) string {
+		s = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(s)), ".")
+		return strings.TrimPrefix(s, "the ")
+	}
+	d := strings.TrimSpace(h.Detail)
+	switch {
+	case d == "", norm(d) == norm(h.ReasonText()):
+		return ""
+	case strings.HasPrefix(d, "timed out after "):
+		return "Stopped after " + strings.TrimPrefix(d, "timed out after ") + ": the page was too slow, or too long, to finish."
+	}
+	return d
+}
 
 // Waiting is true until the capture server has answered.
 func (h HydraItem) Waiting() bool { return h.Status == "pending" || h.Status == "queued" }
@@ -58,7 +75,10 @@ func (h HydraItem) StatusLabel() string {
 		}
 		return "sending"
 	case "queued":
-		return "capturing"
+		if h.StartedAt != nil {
+			return fmt.Sprintf("capturing now · %ds", int(time.Since(*h.StartedAt).Seconds()))
+		}
+		return "in line"
 	}
 	return h.Status
 }
@@ -78,7 +98,7 @@ func (h HydraItem) StatusClass() string {
 const hydraItemCols = `h.id, COALESCE(h.batch_id,0), COALESCE(b.label,''), COALESCE(sc.ref,''), h.target, h.country, h.device, h.status,
 	h.reason, h.detail, h.filename, h.sha256, h.size, COALESCE(h.result::text,''), ` + `COALESCE(NULLIF(ru.name,''), ru.email, 'former user')` + `,
 	h.created_at, h.finished_at, h.removed_at, COALESCE(NULLIF(xu.name,''), xu.email, ''), COALESCE(lc.ref,''),
-	COALESCE(h.compare_group,0), COALESCE(h.evidence_id,0), h.image IS NOT NULL`
+	COALESCE(h.compare_group,0), COALESCE(h.evidence_id,0), h.image IS NOT NULL, h.started_at`
 
 const hydraItemFrom = ` FROM hydra_captures h
 	LEFT JOIN hydra_batches b ON b.id=h.batch_id
@@ -102,7 +122,7 @@ func (a *App) hydraItems(ctx context.Context, where string, args ...any) []Hydra
 		var fin, rem sql.NullTime
 		if err := rows.Scan(&h.ID, &h.BatchID, &h.BatchLabel, &h.CaseRef, &h.Target, &h.Country, &h.Device, &h.Status,
 			&h.Reason, &h.Detail, &h.Filename, &h.SHA256, &h.Size, &result, &h.By, &h.CreatedAt, &fin, &rem, &h.RemovedBy, &h.LinkedRef,
-			&h.CompareGroup, &h.EvidenceID, &h.HasImage); err != nil {
+			&h.CompareGroup, &h.EvidenceID, &h.HasImage, &h.StartedAt); err != nil {
 			a.log.Printf("hydra items: %v", err)
 			return out
 		}
@@ -298,22 +318,28 @@ func (a *App) hydraPage(w http.ResponseWriter, r *http.Request, u *User) {
 	a.db().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE status IN ('pending','queued')), count(*) FILTER (WHERE status='captured'),
 		count(*) FILTER (WHERE status='failed') FROM hydra_captures WHERE case_id IS NULL AND removed_at IS NULL`).Scan(&c.Waiting, &c.Captured, &c.Failed)
 	data["Counts"] = c
+	if c.Waiting > 0 {
+		data["Progress"] = a.hydraProgress(ctx)
+	}
 	type batch struct {
 		ID                         int64
 		Label, Country, By         string
 		At                         time.Time
 		Total, Waiting, Done, Fail int
+		Now, Line                  int
 	}
 	var batches []batch
 	rows, err := a.db().QueryContext(ctx, `SELECT b.id, b.label, b.default_country, `+who("u")+`, b.created_at, count(h.id),
 		count(h.id) FILTER (WHERE h.status IN ('pending','queued')), count(h.id) FILTER (WHERE h.status IN ('captured','downloaded','linked')),
-		count(h.id) FILTER (WHERE h.status='failed')
+		count(h.id) FILTER (WHERE h.status='failed'),
+		count(h.id) FILTER (WHERE h.status='queued' AND h.started_at IS NOT NULL)
 		FROM hydra_batches b LEFT JOIN users u ON u.id=b.created_by LEFT JOIN hydra_captures h ON h.batch_id=b.id
 		GROUP BY b.id, u.name, u.email ORDER BY b.id DESC LIMIT 12`)
 	if err == nil {
 		for rows.Next() {
 			var b batch
-			rows.Scan(&b.ID, &b.Label, &b.Country, &b.By, &b.At, &b.Total, &b.Waiting, &b.Done, &b.Fail)
+			rows.Scan(&b.ID, &b.Label, &b.Country, &b.By, &b.At, &b.Total, &b.Waiting, &b.Done, &b.Fail, &b.Now)
+			b.Line = b.Waiting - b.Now
 			batches = append(batches, b)
 		}
 		rows.Close()

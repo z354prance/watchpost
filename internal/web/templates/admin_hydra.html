@@ -41,7 +41,7 @@
       <table class="small mt12">
         <thead><tr><th>Target</th><th>Country</th><th>Reason</th><th class="hide-sm">When</th></tr></thead>
         <tbody>{{range $d.Failures}}<tr><td class="mono break">{{short .Target 60}}{{if .CaseRef}} <a class="tiny" href="/cases/{{.CaseRef}}?tab=evidence">{{.CaseRef}}</a>{{end}}</td><td>{{.CountryName}}</td>
-          <td>{{.ReasonText}}{{with .Detail}}<div class="tiny break">{{short . 140}}</div>{{end}}</td><td class="hide-sm nowrap">{{with .FinishedAt}}{{time .}}{{end}}</td></tr>
+          <td>{{.ReasonText}}{{with .ExtraDetail}}<div class="tiny break">{{short . 140}}</div>{{end}}</td><td class="hide-sm nowrap">{{with .FinishedAt}}{{time .}}{{end}}</td></tr>
         {{else}}<tr><td colspan="4" class="empty">No failures.</td></tr>{{end}}</tbody>
       </table>
     </section>
