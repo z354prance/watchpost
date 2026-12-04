@@ -19,27 +19,27 @@ import (
 
 // HydraItem is one capture as the pages show it.
 type HydraItem struct {
-	ID          int64
-	BatchID     int64
-	BatchLabel  string
-	CaseRef     string // started from this case
-	Target      string
-	Country     string
-	CountryName string
-	Device      string
-	Status      string
-	Reason      string
-	Detail      string
-	Filename    string
-	SHA256      string
-	Size        int64
-	Result      HydraResult
-	By          string
-	CreatedAt   time.Time
-	FinishedAt  *time.Time
-	RemovedAt   *time.Time
-	RemovedBy   string
-	LinkedRef   string
+	ID           int64
+	BatchID      int64
+	BatchLabel   string
+	CaseRef      string // started from this case
+	Target       string
+	Country      string
+	CountryName  string
+	Device       string
+	Status       string
+	Reason       string
+	Detail       string
+	Filename     string
+	SHA256       string
+	Size         int64
+	Result       HydraResult
+	By           string
+	CreatedAt    time.Time
+	FinishedAt   *time.Time
+	RemovedAt    *time.Time
+	RemovedBy    string
+	LinkedRef    string
 	CompareGroup int64 // captures of the same page from several countries
 	EvidenceID   int64
 	HasImage     bool

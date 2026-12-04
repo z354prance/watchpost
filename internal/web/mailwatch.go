@@ -190,39 +190,39 @@ func (a *App) adminMailSave(w http.ResponseWriter, r *http.Request, u *User) {
 // ---- Watched folders ---------------------------------------------------------
 
 type MailWatch struct {
-	ID           int64
-	Name         string
-	OwnerID      int64
-	Owner        string
-	FolderID     string
-	FolderPath   string
-	EveryMinutes int
-	Priority     string
-	GroupID      int64
-	AssignOwner  bool
-	Tags         string
-	ChecklistID  int64
-	StartAfter   time.Time
-	Active       bool
-	NextCheck    time.Time
-	LastCheck    *time.Time
-	LastNote     string
-	Failures     int
-	CreatedAt    time.Time
-	Created      int // cases opened in the last 30 days
-	Address      string
-	InboxKind    string
-	LetterheadID int64
-	Subfolders   bool
-	JunkFilter   string // off, standard or strict
-	AIWriteup    bool
+	ID            int64
+	Name          string
+	OwnerID       int64
+	Owner         string
+	FolderID      string
+	FolderPath    string
+	EveryMinutes  int
+	Priority      string
+	GroupID       int64
+	AssignOwner   bool
+	Tags          string
+	ChecklistID   int64
+	StartAfter    time.Time
+	Active        bool
+	NextCheck     time.Time
+	LastCheck     *time.Time
+	LastNote      string
+	Failures      int
+	CreatedAt     time.Time
+	Created       int // cases opened in the last 30 days
+	Address       string
+	InboxKind     string
+	LetterheadID  int64
+	Subfolders    bool
+	JunkFilter    string // off, standard or strict
+	AIWriteup     bool
 	IgnoreSenders string
-	Recent       []FolderItem
+	Recent        []FolderItem
 }
 
 type FolderItem struct {
 	Outcome, Note, Subject, Sender, CaseRef, Key string
-	HandledAt                               time.Time
+	HandledAt                                    time.Time
 }
 
 var watchCols = `w.id, w.name, w.owner_id, ` + who("u") + `, w.folder_id, w.folder_path, w.every_minutes, w.priority, COALESCE(w.group_id,0), w.assign_owner,
