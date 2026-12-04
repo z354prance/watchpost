@@ -778,10 +778,14 @@ func (a *App) importWatched(ctx context.Context, m *MailWatch, client *bronkra.C
 		}
 	}
 	if caseID == 0 {
-		caseID, err = a.caseFromEmail(ctx, m, an, subject, text)
+		var joined string
+		caseID, joined, err = a.caseFromEmail(ctx, m, an, subject, text)
 		if err != nil {
 			record("failed", "Could not open a case: "+err.Error(), msgID, subject, an.From, 0)
 			return "failed", nil
+		}
+		if joined != "" {
+			outcome, threadWhy = "added", joined
 		}
 	}
 	in := incoming{CaseID: caseID, Name: cleanName(clip(subject, 80)) + ".eml", Data: raw, Dir: "received", RemoteKey: watchKey(f)}
@@ -949,6 +953,27 @@ func (a *App) threadCase(ctx context.Context, m *MailWatch, an investigate.Email
 	return 0, ""
 }
 
+// sameSenderSameTarget finds an open case for the same target that the same
+// sender reported in the last 7 days: a second report about the same site
+// (another link on it, a follow-up worded differently) joins the first.
+func (a *App) sameSenderSameTarget(ctx context.Context, an investigate.EmailAnalysis, kind, target string) (int64, string) {
+	from := parseAddrs(an.From)
+	if target == "" || len(from) == 0 || strings.TrimSpace(from[0]) == "" {
+		return 0, ""
+	}
+	var id int64
+	var ref string
+	var when time.Time
+	err := a.db().QueryRowContext(ctx, `SELECT c.id, c.ref, max(e.sent_at) FROM cases c JOIN emails e ON e.case_id=c.id
+		WHERE c.status<>'closed' AND c.kind=$1 AND lower(c.target)=lower($2) AND e.direction='received'
+		AND position($3 in lower(e.from_addr)) > 0 AND e.sent_at > now() - interval '7 days'
+		GROUP BY c.id, c.ref ORDER BY max(e.sent_at) DESC LIMIT 1`, kind, target, strings.ToLower(from[0])).Scan(&id, &ref, &when)
+	if err != nil {
+		return 0, ""
+	}
+	return id, fmt.Sprintf("the same sender reported %s on %s (%s is still open)", target, when.In(a.tz).Format("Jan 2"), ref)
+}
+
 // specificSubject says whether a subject is particular enough that the same
 // subject from the same sender is the same report.
 func specificSubject(key string) bool {
@@ -959,7 +984,10 @@ func specificSubject(key string) bool {
 // from what the message reports: the most likely reported domain (or IP) is
 // the target, the rest are listed, and the case is tagged with the kind of
 // abuse its words describe. With nothing to target it's a complaint case.
-func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.EmailAnalysis, subject, text string) (int64, error) {
+//
+// If the same sender reported the same target in the last 7 days and that
+// case is still open, the message joins it instead (joined says why).
+func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.EmailAnalysis, subject, text string) (caseID int64, joined string, err error) {
 	body := text
 	if body == "" {
 		body = an.BodyText
@@ -998,6 +1026,9 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 		}
 	case len(rep.IPs) > 0:
 		kind, target = "ip", rep.IPs[0]
+	}
+	if id, why := a.sameSenderSameTarget(ctx, an, kind, target); id > 0 {
+		return id, why, nil
 	}
 	cats := investigate.AbuseCategories(subject + "\n" + fresh)
 	if rep.Disguised && !oneOf("phishing", cats) {
@@ -1061,13 +1092,13 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	var id int64
 	var ref string
 	var version int
-	err := a.db().QueryRowContext(ctx, `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, status, group_id,
+	err = a.db().QueryRowContext(ctx, `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, status, group_id,
 		inbox_address, inbox_kind, letterhead_id, reported_as)
 		VALUES ('WP-' || nextval('case_number_seq'), $1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7::bigint IS NULL THEN 'new' ELSE 'investigating' END, $9, $10, $11, $12, $13)
 		RETURNING id, ref, version`, kind, clip(title, 200), clip(target, 2000), clip(sb.String(), 20000), clip(an.From, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID),
 		m.Address, m.InboxKind, nullID(m.LetterheadID), clip(reportedAs, 500)).Scan(&id, &ref, &version)
 	if err != nil {
-		return 0, err
+		return 0, "", err
 	}
 	for _, t := range append(append(strings.Split(m.Tags, ","), "watched-folder", m.InboxKind+"-inbox"), cats...) {
 		if t = normTag(t); t != "" {
@@ -1107,7 +1138,7 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	}
 	a.startWriteup(writeupInput{CaseID: id, Version: version, Watch: m, Email: an, Subject: subject, Fresh: fresh, Quoted: quoted,
 		Rep: rep, Kind: kind, Target: target, ReportedAs: reportedAs, Summary: sb.String()})
-	return id, nil
+	return id, "", nil
 }
 
 func firstNStr(s []string, n int) []string {
