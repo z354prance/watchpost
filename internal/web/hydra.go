@@ -33,6 +33,7 @@ func (a *App) runHydra(ctx context.Context) {
 	defer tick.Stop()
 	for {
 		a.hydraTick(ctx)
+		a.hydraWatchTick(ctx)
 		select {
 		case <-ctx.Done():
 			return

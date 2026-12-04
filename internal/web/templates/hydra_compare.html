@@ -1,0 +1,27 @@
+{{define "content"}}
+{{$d := .Data}}
+{{if $d.Waiting}}<span data-refresh="10" hidden></span>{{end}}
+<div class="head"><div class="grow"><h1>Compare countries</h1><div class="sub mono break">{{$d.Target}}</div></div>
+  <a class="btn sm" href="{{$d.Back}}">Back to {{$d.BackText}}</a></div>
+<div class="compare-grid">
+{{range $d.Cols}}
+  <section class="card compare-col">
+    <h2>{{.CountryName}}{{if eq .Device "mobile"}} <span class="tag">phone</span>{{end}}</h2>
+    <p class="small"><span class="chip {{.StatusClass}}">{{.StatusLabel}}</span>{{if eq .Status "failed"}} {{.ReasonText}}{{end}}</p>
+    {{with .Result}}<dl class="kv small">
+      {{if .FinalURL}}<dt>Ended at</dt><dd class="mono break">{{short .FinalURL 140}}</dd>{{end}}
+      {{if .HTTPStatus}}<dt>HTTP status</dt><dd>{{.HTTPStatus}}</dd>{{end}}
+      {{if .Title}}<dt>Title</dt><dd class="break">{{short .Title 140}}</dd>{{end}}
+      {{if .ExitIP}}<dt>Exit</dt><dd class="mono">{{.ExitIP}}{{with .ExitCity}} · {{.}}{{end}}</dd>{{end}}
+      {{if .CapturedUTC}}<dt>Captured</dt><dd>{{.CapturedUTC}} UTC</dd>{{end}}
+    </dl>{{end}}
+    {{with .SHA256}}<p class="tiny mono break">SHA-256 {{.}}</p>{{end}}
+    {{if .ImageURL}}<a href="{{.ImageURL}}" target="_blank" rel="noopener" class="compare-img"><img src="{{.ImageURL}}" alt="Screenshot of {{.Target}} from {{.CountryName}}" loading="lazy"></a>
+    {{else if .Gone}}<p class="empty small">{{.Gone}}</p>
+    {{else if .Waiting}}<p class="empty small">Capturing… this page refreshes.</p>
+    {{else if eq .Status "failed"}}{{with .Detail}}<p class="tiny break">{{short . 200}}</p>{{end}}{{end}}
+  </section>
+{{end}}
+</div>
+<p class="tiny mt8">Same page, opened from each country through a different VPN exit. Differences usually mean geo-blocking or cloaking. Click an image to open it full size.</p>
+{{end}}

@@ -343,6 +343,9 @@ func (a *App) caseBulk(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 		flash(w, fmt.Sprintf("Tagged %d case(s) “%s”.", n, tag))
 		return
+	case "merge":
+		a.bulkMerge(ctx, w, u, ids, r.FormValue("into"))
+		return
 	case "delete":
 		// Administrators only: move the cases to the recycle bin, where they
 		// can be restored for binDays days or removed for good.

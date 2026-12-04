@@ -28,4 +28,6 @@ Code conventions:
 - Hydra (website screenshots) never fetches target sites from Watchpost; only the external capture server does. Images from it are untrusted until `checkPNG` and the SHA-256 match pass (`hydraClient.image`). Keep those checks before anything is stored, and keep its address and key admin-configured (environment), never user-supplied.
 - Hydra rows are the audit record: when an image leaves Hydra (downloaded, linked to a case, dismissed), clear `image` and set `removed_at`/`removed_by`; don't delete the row.
 - Internal mail (`internalmail.go`, `INTERNAL_DOMAINS`): never junk-filtered, the company's domains are never targets, sender-based merging uses the forwarded original reporter (never the colleague), and internal chains join by subject only when specific or sharing another participant.
+- Request types (`triage.go`): in the email body only unmistakable law-enforcement phrases count, so a forwarded phish pretending to be the police doesn't become a one-day case. Due dates from rules, the email or the AI only ever move earlier.
+- Merging (`merge.go`) moves material, never deletes it; the duplicate keeps its history and is closed as Duplicate. Events, decisions, letters and exports stay where they were made.
 - Run `go vet ./... && go test ./...` before pushing.

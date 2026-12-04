@@ -39,7 +39,9 @@
   <select name="action" aria-label="Bulk action" data-bulk-action>
     <option value="">Choose an action…</option><option value="assign">Assign to…</option><option value="tag">Add a tag…</option>
     {{if $d.Groups}}<option value="group">Move to group…</option>{{end}}<option value="status">Set status…</option><option value="close">Close with outcome…</option>
+    <option value="merge">Merge into…</option>
     {{if .User.IsAdmin}}<option value="delete">Delete (move to recycle bin)…</option>{{end}}</select>
+  <input type="text" name="into" placeholder="Case to keep, e.g. WP-1234" aria-label="Case to merge into" data-for="merge">
   <select name="assignee" aria-label="Owner" data-for="assign"><option value="">Unassigned</option>{{range $d.People}}<option value="{{.ID}}">{{.Display}}</option>{{end}}</select>
   <input type="text" name="tag" placeholder="Tag" aria-label="Tag" data-for="tag">
   {{if $d.Groups}}<select name="group" aria-label="Group" data-for="group"><option value="">No group</option>{{range $d.Groups}}<option value="{{.ID}}">{{.Name}}</option>{{end}}</select>{{end}}

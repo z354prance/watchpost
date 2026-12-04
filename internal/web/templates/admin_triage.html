@@ -1,0 +1,42 @@
+{{define "content"}}
+{{$d := .Data}}{{$s := $d.S}}
+{{template "adminnav" $d.Admin}}
+<form method="post" action="/admin/triage">{{template "csrf" .User}}
+<div class="grid main-side">
+  <div class="stack">
+    <section class="card">
+      <h2>Our registrars</h2>
+      <p class="small muted">Domain cases are tagged <span class="tag">our-registrar</span> or <span class="tag">other-registrar</span> once their RDAP lookup finds the registrar. Filter the case list by either tag to triage quickly.</p>
+      <div class="field mt12"><label for="regs">Registrar names or IANA IDs, one per line</label>
+        <textarea id="regs" name="our_registrars" class="mono minh140" placeholder="Epik&#10;1234">{{$s.OurRegistrars}}</textarea>
+        <div class="hint">A name matches regardless of case, punctuation and endings like LLC or Inc., and also matches a longer name containing it ("Epik" matches "Epik LLC"). A number is an IANA registrar ID and must match exactly. Leave empty to turn tagging off.</div></div>
+      <p class="tiny">Tagged now: {{$d.Tagged.Ours}} ours · {{$d.Tagged.Other}} other. Saving re-tags open domain cases.</p>
+    </section>
+    <section class="card">
+      <h2>Due dates by request type</h2>
+      <p class="small muted">Cases opened from watched inboxes get a due date from the kind of request: worked out from the email's words and sender, and from the AI write-up when it's on. An earlier deadline stated in the email wins. 0 means no due date.</p>
+      <table class="small mt12"><thead><tr><th>Request type</th><th>Working days</th></tr></thead><tbody>
+      {{range $d.Rows}}<tr><td>{{.Name}}</td><td><input type="number" name="due_{{.Key}}" value="{{.Days}}" min="0" max="60" class="w80" aria-label="Working days for {{.Name}}"></td></tr>{{end}}
+      </tbody></table>
+    </section>
+    <section class="card">
+      <h2>Internal mail</h2>
+      <div class="field"><label for="ird">Reply reminder (working days)</label>
+        <input id="ird" type="number" name="internal_reply_days" value="{{$s.InternalReplyDays}}" min="0" max="30" class="w80">
+        <div class="hint">Mail from {{$d.Internal}} (colleagues, legal) adds a follow-up to reply, due this many working days later, assigned to the case's owner. 0 turns it off. The domain list comes from the <code>INTERNAL_DOMAINS</code> setting.</div></div>
+    </section>
+    <button class="btn primary">Save</button>
+  </div>
+  <aside class="stack">
+    <section class="card"><h2>How request types are recognised</h2><ul class="list small">
+      <li><b>Law enforcement</b>: sent from a government or police domain, or mentions police, subpoena, court order, warrant, emergency disclosure.</li>
+      <li><b>Data requests</b>: disclosure, registrant or registration data, GDPR, data subject requests.</li>
+      <li><b>Legal</b>: legal hold, cease and desist, attorney or counsel, UDRP or URS, litigation; or internal mail from a legal address.</li>
+      <li><b>Takedown</b>: asks to take down or suspend.</li>
+      <li><b>Abuse report</b>: phishing, malware, spam or fraud wording.</li>
+      <li>Everything else is a <b>complaint</b>. The AI write-up, when on, can move a case to a more urgent type, never to a later date.</li>
+    </ul></section>
+  </aside>
+</div>
+</form>
+{{end}}

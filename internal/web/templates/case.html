@@ -212,6 +212,18 @@
       {{else}}<p class="tiny">An administrator can create working groups under Admin → Groups.</p>{{end}}
     </section>
 
+    {{if ne $c.Status "closed"}}
+    <section class="card">
+      <h2>Duplicate?</h2>
+      <details class="bare"><summary class="small">Merge into another case</summary>
+        <form method="post" action="{{$base}}/merge" class="mt8" data-confirm="Merge {{$c.Ref}} into the case you named? Its emails, evidence, notes and captures move there, and {{$c.Ref}} is closed as Duplicate.">{{template "csrf" $u}}
+          <div class="inline"><input type="text" name="into" placeholder="Case to keep, e.g. WP-1234" aria-label="Case to keep" required><button class="btn sm">Merge</button></div>
+          <p class="tiny mt8">Moves emails, evidence, notes, Hydra captures, subdomains, open follow-ups, tags and watchers. This case keeps its history, decisions and letters, is linked to the other and closed as Duplicate.</p>
+        </form>
+      </details>
+    </section>
+    {{end}}
+
     <section class="card">
       <h2>Add a checklist</h2>
       <form method="post" action="{{$base}}/checklists">{{template "csrf" $u}}
@@ -505,13 +517,19 @@
     {{else}}<p class="empty u10">No evidence yet.</p>{{end}}
     </div>
   </section>
+  {{if and $h $h.Compares}}
+  <section class="card">
+    <h2>Country comparisons</h2>
+    <ul class="list small">{{range $h.Compares}}<li><a href="{{$base}}/captures/compare/{{.Group}}"><span class="mono">{{short .Target 70}}</span></a> · {{.Countries}}{{if lt .Done .Total}} <span class="chip waiting">{{.Done}}/{{.Total}} done</span>{{end}}</li>{{end}}</ul>
+  </section>
+  {{end}}
   {{if and $h $h.Items}}
   <section class="card flush" id="captures">
     <h2>Website captures</h2>
     <table class="small mt12">
       <thead><tr><th>Target</th><th>Viewed from</th><th>Status</th><th></th></tr></thead>
       <tbody>{{range $h.Items}}
-      <tr><td class="mono break">{{short .Target 80}}{{if eq .Device "mobile"}} <span class="tag">phone</span>{{end}}<div class="tiny">{{.By}} · <time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></div></td>
+      <tr><td class="mono break">{{short .Target 80}}{{if eq .Device "mobile"}} <span class="tag">phone</span>{{end}}{{if .CompareGroup}} <a class="tiny" href="{{$base}}/captures/compare/{{.CompareGroup}}">compare</a>{{end}}<div class="tiny">{{.By}} · <time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time></div></td>
         <td>{{.CountryName}}</td>
         <td><span class="chip {{.StatusClass}}">{{.StatusLabel}}</span>{{if eq .Status "failed"}}<div>{{.ReasonText}}</div>{{with .Detail}}<div class="tiny break">{{short . 160}}</div>{{end}}{{else if .Waiting}}{{with .Detail}}<div class="tiny">{{short . 120}}</div>{{end}}{{end}}</td>
         <td class="nowrap">{{if eq .Status "failed"}}
@@ -533,6 +551,7 @@
         {{with $h.Targets}}<div class="field"><div class="capture-targets">{{range .}}<label class="check small"><input type="checkbox" name="target" value="{{.Value}}"{{if .Checked}} checked{{end}}> <span class="mono break">{{short .Value 70}}</span> <span class="tiny">{{.Source}}</span></label>{{end}}</div></div>{{end}}
         <div class="field"><label for="cap-extra">Another page or subdomain</label><textarea id="cap-extra" name="extra" class="mono minh60" placeholder="https://login.example.com/verify"></textarea><div class="hint">One per line. Only the exact page given is captured.</div></div>
         <div class="field"><label for="cap-country">View from</label>{{template "hydracountry" (dict "Countries" $h.Countries "Sel" $h.DefaultCountry "Name" "country" "ID" "cap-country")}}</div>
+        <div class="field">{{template "hydracompare" $h}}</div>
         <div class="field"><label for="cap-device">View as</label><select id="cap-device" name="device"><option value="desktop">Desktop</option><option value="mobile">Phone</option></select></div>
         <button class="btn primary">Capture</button>
       </form>

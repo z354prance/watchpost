@@ -53,7 +53,7 @@
             {{if eq .Status "failed"}}<div class="small">{{.ReasonText}}</div>{{with .Detail}}<div class="tiny break">{{short . 160}}</div>{{end}}
             {{else if .Waiting}}{{with .Detail}}<div class="tiny">{{short . 120}}</div>{{end}}
             {{else if eq .Status "captured"}}<div class="tiny">{{bytes .Size}}{{if .Result.Truncated}} · cut off at the height limit{{end}}</div>{{end}}</td>
-          <td class="hide-sm small">{{.By}}<div class="tiny"><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time>{{if .BatchID}} · <a href="/tools/hydra?batch={{.BatchID}}">batch {{.BatchID}}</a>{{end}}</div></td>
+          <td class="hide-sm small">{{.By}}<div class="tiny"><time datetime="{{iso .CreatedAt}}">{{time .CreatedAt}}</time>{{if .BatchID}} · <a href="/tools/hydra?batch={{.BatchID}}">batch {{.BatchID}}</a>{{end}}{{if .CompareGroup}} · <a href="/tools/hydra/{{.CompareGroup}}/compare">compare</a>{{end}}</div></td>
           <td class="nowrap">{{if eq .Status "captured"}}<a class="small" href="/tools/hydra/{{.ID}}/view" target="_blank" rel="noopener">View</a>
             <form class="inl" method="post" action="/tools/hydra/{{.ID}}/download" data-reload-after>{{template "csrf" $u}}<button class="linkbtn small" title="Download the PNG; it is then removed from Hydra">Download</button></form>{{end}}</td>
         </tr>
@@ -72,6 +72,7 @@
           <textarea id="targets" name="targets" class="mono minh140" required placeholder="example.com&#10;https://login.example.net/verify&#10;shop.example.org jp"></textarea>
           <div class="hint">One per line: a domain, URL or IP. Defanged input like <span class="mono">example[.]com</span> is fine. Add a two-letter country code after a target to view that one from somewhere else. Only the exact page given is captured. Up to 1,000.</div></div>
         <div class="field"><label for="country">Default country</label>{{template "hydracountry" (dict "Countries" $d.Countries "Sel" $d.DefaultCountry "Name" "country" "ID" "country")}}</div>
+        <div class="field">{{template "hydracompare" $d}}</div>
         <div class="field"><label for="device">View as</label><select id="device" name="device"><option value="desktop">Desktop</option><option value="mobile">Phone</option></select></div>
         <div class="field"><label for="label">Label <span class="muted">(optional)</span></label><input id="label" type="text" name="label" maxlength="120" placeholder="Ticket or incident"><div class="hint">Printed in each screenshot's banner with the batch number.</div></div>
         <button class="btn primary">Capture</button>
@@ -81,6 +82,11 @@
     <section class="card"><h2>Recent batches</h2>
       <ul class="list small">{{range $d.Batches}}<li class="item-head"><span><a href="/tools/hydra?batch={{.ID}}">Batch {{.ID}}</a>{{with .Label}} · {{short . 30}}{{end}}<div class="tiny">{{.By}} · {{time .At}}</div></span>
         <span class="right nowrap tiny">{{.Done}}/{{.Total}} done{{if .Waiting}} · {{.Waiting}} running{{end}}{{if .Fail}} · <span class="warn-text">{{.Fail}} failed</span>{{end}}</span></li>{{end}}</ul>
+    </section>
+    {{end}}
+    {{if $d.Compares}}
+    <section class="card"><h2>Country comparisons</h2>
+      <ul class="list small">{{range $d.Compares}}<li><a href="/tools/hydra/{{.Group}}/compare" class="mono">{{short .Target 40}}</a><div class="tiny">{{.Countries}}{{if lt .Done .Total}} · {{.Done}}/{{.Total}} done{{end}}</div></li>{{end}}</ul>
     </section>
     {{end}}
     <section class="card"><h2>How it works</h2><ul class="list small">

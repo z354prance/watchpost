@@ -40,6 +40,9 @@ type HydraItem struct {
 	RemovedAt   *time.Time
 	RemovedBy   string
 	LinkedRef   string
+	CompareGroup int64 // captures of the same page from several countries
+	EvidenceID   int64
+	HasImage     bool
 }
 
 func (h HydraItem) ReasonText() string { return hydraReasonText(h.Reason) }
@@ -74,7 +77,8 @@ func (h HydraItem) StatusClass() string {
 
 const hydraItemCols = `h.id, COALESCE(h.batch_id,0), COALESCE(b.label,''), COALESCE(sc.ref,''), h.target, h.country, h.device, h.status,
 	h.reason, h.detail, h.filename, h.sha256, h.size, COALESCE(h.result::text,''), ` + `COALESCE(NULLIF(ru.name,''), ru.email, 'former user')` + `,
-	h.created_at, h.finished_at, h.removed_at, COALESCE(NULLIF(xu.name,''), xu.email, ''), COALESCE(lc.ref,'')`
+	h.created_at, h.finished_at, h.removed_at, COALESCE(NULLIF(xu.name,''), xu.email, ''), COALESCE(lc.ref,''),
+	COALESCE(h.compare_group,0), COALESCE(h.evidence_id,0), h.image IS NOT NULL`
 
 const hydraItemFrom = ` FROM hydra_captures h
 	LEFT JOIN hydra_batches b ON b.id=h.batch_id
@@ -97,7 +101,8 @@ func (a *App) hydraItems(ctx context.Context, where string, args ...any) []Hydra
 		var result string
 		var fin, rem sql.NullTime
 		if err := rows.Scan(&h.ID, &h.BatchID, &h.BatchLabel, &h.CaseRef, &h.Target, &h.Country, &h.Device, &h.Status,
-			&h.Reason, &h.Detail, &h.Filename, &h.SHA256, &h.Size, &result, &h.By, &h.CreatedAt, &fin, &rem, &h.RemovedBy, &h.LinkedRef); err != nil {
+			&h.Reason, &h.Detail, &h.Filename, &h.SHA256, &h.Size, &result, &h.By, &h.CreatedAt, &fin, &rem, &h.RemovedBy, &h.LinkedRef,
+			&h.CompareGroup, &h.EvidenceID, &h.HasImage); err != nil {
 			a.log.Printf("hydra items: %v", err)
 			return out
 		}
@@ -247,6 +252,7 @@ func (a *App) hydraPage(w http.ResponseWriter, r *http.Request, u *User) {
 	data["Section"] = "hydra"
 	q := r.URL.Query()
 	data["Q"] = q
+	data["Compares"] = a.hydraCompareGroups(ctx, `h.case_id IS NULL AND h.created_at > now() - interval '30 days'`)
 	where := []string{"h.case_id IS NULL", "h.removed_at IS NULL"}
 	var args []any
 	arg := func(v any) string { args = append(args, v); return fmt.Sprintf("$%d", len(args)) }
@@ -352,6 +358,15 @@ func (a *App) hydraSubmit(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	device := hydraDevice(r.FormValue("device"))
 	label := clip(strings.TrimSpace(r.FormValue("label")), 120)
+	compare, bad := a.hydraCompareCountries(ctx, r)
+	if bad != "" {
+		fail(bad)
+		return
+	}
+	if len(lines)*(1+len(compare)) > hydraBatchMax {
+		fail(fmt.Sprintf("Comparing from %d countries makes %d captures; a batch can hold up to %d. Split it up.", 1+len(compare), len(lines)*(1+len(compare)), hydraBatchMax))
+		return
+	}
 	tx, err := a.db().BeginTx(ctx, nil)
 	if err != nil {
 		a.fail(w, err)
@@ -368,20 +383,26 @@ func (a *App) hydraSubmit(w http.ResponseWriter, r *http.Request, u *User) {
 	if label != "" {
 		ref += " · " + label
 	}
+	total := 0
 	for _, l := range lines {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO hydra_captures (batch_id, target, country, device, ref, requested_by) VALUES ($1,$2,$3,$4,$5,$6)`,
-			bid, l.Target, l.Country, device, clip(ref, 120), u.ID); err != nil {
+		n, err := insertHydraCaptures(ctx, tx, hydraNew{BatchID: bid, Target: l.Target, Device: device, Ref: clip(ref, 120), By: u.ID}, l.Country, compare)
+		if err != nil {
 			a.fail(w, err)
 			return
 		}
+		total += n
 	}
 	if err := tx.Commit(); err != nil {
 		a.fail(w, err)
 		return
 	}
-	a.event(ctx, 0, u.ID, "hydra batch", fmt.Sprintf("Batch %d: %d target(s), default country %s, %s", bid, len(lines), strings.ToUpper(cc), device))
+	also := ""
+	if len(compare) > 0 {
+		also = ", compared with " + strings.ToUpper(strings.Join(compare, ", "))
+	}
+	a.event(ctx, 0, u.ID, "hydra batch", fmt.Sprintf("Batch %d: %d target(s), default country %s%s, %s", bid, len(lines), strings.ToUpper(cc), also, device))
 	a.wakeHydra()
-	flash(w, fmt.Sprintf("Queued %d capture(s) as batch %d. This page refreshes while they run.", len(lines), bid))
+	flash(w, fmt.Sprintf("Queued %d capture(s) as batch %d. This page refreshes while they run.", total, bid))
 	http.Redirect(w, r, fmt.Sprintf("/tools/hydra?batch=%d", bid), http.StatusSeeOther)
 }
 
@@ -717,6 +738,7 @@ func (a *App) hydraCaseData(ctx context.Context, c *Case) map[string]any {
 	d["Targets"] = a.hydraCaseTargets(ctx, c)
 	items := a.hydraItems(ctx, `WHERE h.case_id=$1 AND h.removed_at IS NULL ORDER BY h.id DESC LIMIT 50`, c.ID)
 	d["Items"] = items
+	d["Compares"] = a.hydraCompareGroups(ctx, `h.case_id=$1`, c.ID)
 	for _, it := range items {
 		if it.Waiting() {
 			d["Waiting"] = true
@@ -774,16 +796,34 @@ func (a *App) caseCapture(w http.ResponseWriter, r *http.Request, u *User) {
 		return
 	}
 	device := hydraDevice(r.FormValue("device"))
+	compare, bad := a.hydraCompareCountries(ctx, r)
+	if bad != "" {
+		fail(bad)
+		return
+	}
+	tx, err := a.db().BeginTx(ctx, nil)
+	if err != nil {
+		a.fail(w, err)
+		return
+	}
+	defer tx.Rollback()
 	for _, t := range targets {
-		if _, err := a.db().ExecContext(ctx, `INSERT INTO hydra_captures (case_id, target, country, device, ref, requested_by) VALUES ($1,$2,$3,$4,$5,$6)`,
-			c.ID, t, cc, device, c.Ref, u.ID); err != nil {
+		if _, err := insertHydraCaptures(ctx, tx, hydraNew{CaseID: c.ID, Target: t, Device: device, Ref: c.Ref, By: u.ID}, cc, compare); err != nil {
 			a.fail(w, err)
 			return
 		}
 	}
-	a.event(ctx, c.ID, u.ID, "screenshot requested", fmt.Sprintf("%s from %s (%s)", clip(strings.Join(targets, ", "), 600), strings.ToUpper(cc), device))
+	if err := tx.Commit(); err != nil {
+		a.fail(w, err)
+		return
+	}
+	from := strings.ToUpper(cc)
+	if len(compare) > 0 {
+		from += " and " + strings.ToUpper(strings.Join(compare, ", ")) + " to compare"
+	}
+	a.event(ctx, c.ID, u.ID, "screenshot requested", fmt.Sprintf("%s from %s (%s)", clip(strings.Join(targets, ", "), 600), from, device))
 	a.wakeHydra()
-	flash(w, fmt.Sprintf("Capturing %d page(s) from %s. They'll appear in Evidence when done; this page refreshes meanwhile.", len(targets), strings.ToUpper(cc)))
+	flash(w, fmt.Sprintf("Capturing %d page(s) from %s. They'll appear in Evidence when done; this page refreshes meanwhile.", len(targets), from))
 	http.Redirect(w, r, dest, http.StatusSeeOther)
 }
 

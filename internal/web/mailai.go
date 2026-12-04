@@ -206,6 +206,11 @@ func (a *App) applyWriteup(ctx context.Context, in writeupInput, wu writeup, cfg
 			changes = append(changes, "due "+d.Format("Jan 2")+" (deadline in the email)")
 		}
 	}
+	// The request type's own deadline (Admin → Intake & triage), if the AI
+	// sees a more urgent kind than the rules did.
+	if d := a.dueFor(a.triageSettings(ctx), wu.RequestType); d != "" && (due == nil || d < due.(string)) {
+		due = d
+	}
 
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Summary (written by AI from the email; check it against the original under Correspondence)\n%s", strings.TrimSpace(clip(wu.Summary, 2000)))
@@ -238,7 +243,7 @@ func (a *App) applyWriteup(ctx context.Context, in writeupInput, wu writeup, cfg
 	sb.WriteString("\n\n— Automatic details —\n")
 	sb.WriteString(in.Summary)
 
-	res, err := a.db().ExecContext(ctx, `UPDATE cases SET title=$2, summary=$3, kind=$4, target=$5, reported_as=$6, priority=$7, due_on=COALESCE(due_on, $8::date),
+	res, err := a.db().ExecContext(ctx, `UPDATE cases SET title=$2, summary=$3, kind=$4, target=$5, reported_as=$6, priority=$7, due_on=CASE WHEN $8::date IS NOT NULL AND (due_on IS NULL OR $8::date < due_on) THEN $8::date ELSE due_on END,
 		version=version+1, updated_at=now() WHERE id=$1 AND version=$9`,
 		in.CaseID, title, clip(sb.String(), 20000), kind, clip(target, 2000), clip(reportedAs, 500), priority, due, in.Version)
 	if err != nil {

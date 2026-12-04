@@ -49,6 +49,8 @@ type App struct {
 
 	hydraWake      chan struct{} // nudges the Hydra loop after new captures
 	hydraCheckedAt time.Time     // last check for lost captures (loop goroutine only)
+	hydraWatch     hydraWatch    // health checks for the down alert (loop goroutine only)
+	hydraAlert     atomic.Pointer[HydraAlert]
 }
 
 func New(logger *log.Logger, version string) (*App, error) {
@@ -263,6 +265,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /tools/hydra/action", u(a.hydraAction))
 	mux.HandleFunc("GET /tools/hydra/history", u(a.hydraHistory))
 	mux.HandleFunc("GET /tools/hydra/{id}/view", u(a.hydraView))
+	mux.HandleFunc("GET /tools/hydra/{group}/compare", u(a.hydraCompare))
+	mux.HandleFunc("GET /cases/{ref}/captures/compare/{group}", u(a.caseCaptureCompare))
 	mux.HandleFunc("POST /tools/hydra/{id}/download", u(a.hydraDownloadOne))
 	mux.HandleFunc("POST /cases/{ref}/captures", u(a.caseCapture))
 	mux.HandleFunc("POST /cases/{ref}/captures/{id}", u(a.caseCaptureAction))
@@ -290,6 +294,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /cases/{ref}/lookups/retry", u(a.lookupRetry))
 	mux.HandleFunc("GET /cases/{ref}/compare", u(a.lookupCompare))
 	mux.HandleFunc("POST /cases/{ref}/transfer", u(a.caseTransfer))
+	mux.HandleFunc("POST /cases/{ref}/merge", u(a.caseMerge))
 	mux.HandleFunc("POST /cases/{ref}/summary", u(a.summarySave))
 	mux.HandleFunc("GET /cases/{ref}/assistant", u(a.aiPreview))
 	mux.HandleFunc("POST /cases/{ref}/assistant", u(a.aiRun))
@@ -326,6 +331,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /mail-watches/new", u(a.mailWatchForm))
 	mux.HandleFunc("POST /mail-watches", u(a.mailWatchSave))
 	mux.HandleFunc("GET /admin/hydra", adm(a.adminHydra))
+	mux.HandleFunc("GET /admin/triage", adm(a.adminTriage))
+	mux.HandleFunc("POST /admin/triage", adm(a.adminTriageSave))
 	mux.HandleFunc("GET /admin/ai", adm(a.adminAI))
 	mux.HandleFunc("POST /admin/ai", adm(a.adminAISave))
 	mux.HandleFunc("GET /admin", adm(a.adminOverview))

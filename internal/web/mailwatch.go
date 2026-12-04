@@ -799,6 +799,9 @@ func (a *App) importWatched(ctx context.Context, m *MailWatch, client *bronkra.C
 	if _, skip, err := a.saveConversationEmail(ctx, in); err != nil || skip != "" {
 		a.log.Printf("watch %d: saving email: %v %s", m.ID, err, skip)
 	}
+	if isInternal(senderAddr(an.From)) {
+		a.internalReplyFollowup(ctx, caseID, subject, an.From)
+	}
 	origin := fmt.Sprintf("From the watched folder %s (Bronkra)", m.FolderPath)
 	var notes []string
 	if !truncated {
@@ -1118,6 +1121,9 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 		// whatever language the email is in.
 		cats = append([]string{"phishing"}, cats...)
 	}
+	// How long this kind of request has before it's due (Admin → Intake & triage).
+	reqType := requestType(subject, scanFresh, an.From, cats)
+	due := a.dueFor(a.triageSettings(ctx), reqType)
 
 	title := investigate.StripSubjectPrefixes(subject)
 	if title == "" {
@@ -1132,6 +1138,9 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 		fallback(reporter, "an unknown sender"), where, when.In(a.tz).Format("Jan 2, 2006 3:04 PM MST"))
 	if internal {
 		sb.WriteString("\n\nSent from inside the company; it may need a reply.")
+	}
+	if due != "" {
+		fmt.Fprintf(&sb, "\n\nDue %s: %s get %d working day(s) (Admin → Intake & triage).", due, strings.ToLower(requestTypeNames[reqType]), a.triageSettings(ctx).DueDays[reqType])
 	}
 	if len(cats) > 0 {
 		fmt.Fprintf(&sb, "\n\nAppears to be about: %s.", strings.Join(cats, ", "))
@@ -1177,17 +1186,24 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	var id int64
 	var ref string
 	var version int
+	var dueArg any
+	if due != "" {
+		dueArg = due
+	}
 	err = a.db().QueryRowContext(ctx, `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, status, group_id,
-		inbox_address, inbox_kind, letterhead_id, reported_as)
-		VALUES ('WP-' || nextval('case_number_seq'), $1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7::bigint IS NULL THEN 'new' ELSE 'investigating' END, $9, $10, $11, $12, $13)
+		inbox_address, inbox_kind, letterhead_id, reported_as, due_on)
+		VALUES ('WP-' || nextval('case_number_seq'), $1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7::bigint IS NULL THEN 'new' ELSE 'investigating' END, $9, $10, $11, $12, $13, $14::date)
 		RETURNING id, ref, version`, kind, clip(title, 200), clip(target, 2000), clip(sb.String(), 20000), clip(reporter, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID),
-		m.Address, m.InboxKind, nullID(m.LetterheadID), clip(reportedAs, 500)).Scan(&id, &ref, &version)
+		m.Address, m.InboxKind, nullID(m.LetterheadID), clip(reportedAs, 500), dueArg).Scan(&id, &ref, &version)
 	if err != nil {
 		return 0, "", err
 	}
 	tags := append(append(strings.Split(m.Tags, ","), "watched-folder", m.InboxKind+"-inbox"), cats...)
 	if internal {
 		tags = append(tags, "internal")
+	}
+	if reqType != "abuse_report" && reqType != "complaint" {
+		tags = append(tags, strings.ReplaceAll(reqType, "_", "-"))
 	}
 	for _, t := range tags {
 		if t = normTag(t); t != "" {

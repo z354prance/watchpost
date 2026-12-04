@@ -26,6 +26,7 @@ var adminGroups = []adminGroup{
 		{"checklists", "Checklist templates", "/admin/checklists", "Publish reusable investigation checklists."},
 		{"notes", "Internal note templates", "/admin/notes", "Note scaffolds investigators can start from, without changing saved notes."},
 		{"presets", "Intake presets", "/admin/presets", "Starting points for new cases: type, priority, tags, group and checklist."},
+		{"triage", "Intake & triage", "/admin/triage", "Which registrars are ours, how long each kind of request has before it's due, and reply reminders for internal mail."},
 	}},
 	{"Connections", []adminLink{
 		{"ai", "AI connector", "/admin/ai", "The company AI provider and who may use it. The assistant only suggests; nothing is applied without a person."},

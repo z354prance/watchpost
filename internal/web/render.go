@@ -23,6 +23,7 @@ type Page struct {
 	Data     map[string]any
 	Counts   NavCounts
 	Path     string // current page, for the theme switch to return to
+	Hydra    *HydraAlert
 }
 
 type NavCounts struct {
@@ -57,6 +58,7 @@ func (a *App) renderCode(w http.ResponseWriter, r *http.Request, u *User, code i
 	}
 	if u != nil && r != nil {
 		p.Counts = a.navCounts(r.Context(), u)
+		p.Hydra = a.hydraAlertFor(u, p.Section)
 		if r.Method == http.MethodGet {
 			p.Path = r.URL.RequestURI()
 		}

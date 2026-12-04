@@ -173,7 +173,7 @@
     var all = document.querySelector("[data-bulk-all]");
     var labels = { assign: "Assign", tag: "Tag", group: "Move", status: "Change the status of", close: "Close",
       download: "Download and remove", link: "Add to the case", retry: "Retry", dismiss: "Dismiss",
-      "delete": "Move to the recycle bin:" };
+      "delete": "Move to the recycle bin:", merge: "Merge into the named case:" };
     var noun = bulk.getAttribute("data-bulk-noun") || "case";
     var sync = function () {
       var n = 0;

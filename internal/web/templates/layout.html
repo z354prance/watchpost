@@ -39,6 +39,7 @@
   </div>
 </header>
 <main class="wrap">
+  {{with .Hydra}}<div class="flash err hydra-alert" role="alert"><b>Hydra is down</b> since <time datetime="{{iso .Since}}">{{time .Since}}</time>. {{.Text}}{{if $.User.IsAdmin}} <a href="/admin/hydra">Hydra settings</a>{{end}}</div>{{end}}
   {{if eq .Section "admin"}}
   <div class="admin-layout">
     {{template "adminside" (printf "%v" (index .Data "Admin"))}}
