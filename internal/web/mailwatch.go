@@ -981,11 +981,7 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	for _, list := range []string{an.From, an.To, an.Cc, an.ReplyTo} {
 		exclude = append(exclude, parseAddrs(list)...)
 	}
-	var links []string
-	for _, l := range an.Links {
-		links = append(links, l.URL)
-	}
-	rep := investigate.FindReported(subject, fresh, body, links, exclude)
+	rep := investigate.FindReportedLinks(subject, fresh, body, an.Links, exclude)
 	// The case opens on the root domain of the reported site (a subdomain
 	// or a page link is trimmed to it), keeping what the report wrote.
 	kind, target, reportedAs := "complaint", "", ""
@@ -1004,6 +1000,11 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 		kind, target = "ip", rep.IPs[0]
 	}
 	cats := investigate.AbuseCategories(subject + "\n" + fresh)
+	if rep.Disguised && !oneOf("phishing", cats) {
+		// A link that shows one site and goes to another is phishing,
+		// whatever language the email is in.
+		cats = append([]string{"phishing"}, cats...)
+	}
 
 	title := investigate.StripSubjectPrefixes(subject)
 	if title == "" {

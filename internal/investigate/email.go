@@ -82,8 +82,11 @@ var (
 	hostTextRe  = regexp.MustCompile(`(?i)(?:[a-z0-9-]+\.)+[a-z]{2,}`)
 	msgIDRe     = regexp.MustCompile(`<[^<>\s]+>`)
 	blockTagRe  = regexp.MustCompile(`(?is)<(br|/p|/div|/tr|/li|/h[1-6])\b[^>]*>`)
-	dropTagRe   = regexp.MustCompile(`(?is)<(script|style|head)\b.*?</(script|style|head)>`)
-	blankRe     = regexp.MustCompile(`\n{3,}`)
+	// Table cells and images sit side by side: keep a space between them so
+	// their words don't run together ("example.com" + "optimized").
+	cellTagRe = regexp.MustCompile(`(?is)<(/td|/th|img)\b[^>]*>`)
+	dropTagRe = regexp.MustCompile(`(?is)<(script|style|head)\b.*?</(script|style|head)>`)
+	blankRe   = regexp.MustCompile(`\n{3,}`)
 )
 
 func AnalyzeEmail(raw []byte) EmailAnalysis {
@@ -401,6 +404,7 @@ func htmlUnescape(s string) string {
 func htmlToText(s string) string {
 	s = dropTagRe.ReplaceAllString(s, "")
 	s = blockTagRe.ReplaceAllString(s, "\n")
+	s = cellTagRe.ReplaceAllString(s, " ")
 	s = tagRe.ReplaceAllString(s, "")
 	s = htmlUnescape(s)
 	lines := strings.Split(s, "\n")

@@ -121,6 +121,24 @@ func registered(host string, withPrivate bool) string {
 	return rest + "." + suffix
 }
 
+// KnownTLD says whether host ends in a real top-level domain (one in the
+// Public Suffix List's ICANN section, or an IDN TLD in xn-- form). Text glued
+// together from HTML ("example.com" + "optimized") makes names like
+// example.comoptimized, which this rejects.
+func KnownTLD(host string) bool {
+	pslOnce.Do(loadPSL)
+	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	tld := host[strings.LastIndex(host, ".")+1:]
+	if tld == "" {
+		return false
+	}
+	if strings.HasPrefix(tld, "xn--") || tld == "example" || tld == "test" {
+		return true // IDN TLDs, and the RFC 2606 names used in samples and tests
+	}
+	r, ok := pslRules[tld]
+	return ok && !r.private && !r.exception
+}
+
 // RegisteredDomain is the name registered with a registrar: login.evil.co.uk
 // gives evil.co.uk, and evil.github.io gives github.io.
 func RegisteredDomain(host string) string { return registered(host, false) }

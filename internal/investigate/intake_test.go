@@ -123,3 +123,80 @@ www.polizei.gv.at`
 		t.Errorf("police only: %v", only.Domains)
 	}
 }
+
+// Cases from the watched abuse inbox that picked the wrong target.
+func TestFindReportedDisguisedAndFooters(t *testing.T) {
+	// A Japanese phishing email: the link shows the real brand's address but
+	// goes elsewhere, and the footer names the brand's site.
+	raw := "From: \"American Express\" <info@notice-amex.example>\r\n" +
+		"To: abuse@registry.example\r\nSubject: =?UTF-8?B?44CQQW1lcmljYW5fRXhwcmVzc+OAkeOBlOiri+axgumHkemhjeeiuuWumuOBruOBlOahiOWGhQ==?=\r\n" +
+		"MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\n\r\n" +
+		`<html><body><p>いつもアメリカン・エキスプレスをご利用いただきありがとうございます。</p>` +
+		`<p>ご請求金額が確定しました。下記よりご確認ください。</p>` +
+		`<p><a href="https://amex-jp-secure-login.xyz/session/verify">https://www.americanexpress.co.jp/myca/logon</a></p>` +
+		`<table><tr><td>americanexpress.co.jp</td><td>optimized</td></tr></table>` +
+		`<p>Copyright © 2026 American Express International, Inc. All rights reserved. www.americanexpress.co.jp</p></body></html>`
+	an := AnalyzeEmail([]byte(raw))
+	disguised := false
+	for _, l := range an.Links {
+		disguised = disguised || l.Mismatch
+	}
+	if !disguised {
+		t.Fatalf("the disguised link wasn't noticed: %+v", an.Links)
+	}
+	if strings.Contains(an.BodyText, "co.jpoptimized") {
+		t.Errorf("table cells ran together: %q", an.BodyText)
+	}
+	got := FindReportedLinks(an.Subject, an.BodyText, an.BodyText, an.Links, []string{"info@notice-amex.example", "abuse@registry.example"})
+	if len(got.Domains) == 0 || got.Domains[0] != "amex-jp-secure-login.xyz" {
+		t.Fatalf("domains = %v", got.Domains)
+	}
+	if !got.Disguised {
+		t.Error("Disguised should be set")
+	}
+	for _, c := range AbuseCategories(an.Subject + "\n" + an.BodyText) {
+		if c == "copyright" {
+			t.Error("a copyright footer made it a copyright case")
+		}
+	}
+
+	// No disguise, just a "click here" link and the brand in the footer.
+	plain := "いつもご利用ありがとうございます。\nポイントの有効期限が近づいています。\n\n© 2026 American Express. americanexpress.com"
+	got = FindReportedLinks("【American_Express】ポイント有効期限のお知らせ", plain, plain,
+		[]EmailLink{{URL: "https://points-amex.example/claim", Host: "points-amex.example", Text: "こちら"}}, nil)
+	if len(got.Domains) == 0 || got.Domains[0] != "points-amex.example" {
+		t.Errorf("footer brand outranked the link: %v", got.Domains)
+	}
+
+	// Words glued together by HTML never become a domain.
+	glued := FindReported("DECISION - Roblox Corporation v. valdar stewart, FA2610002254110",
+		"Visit adrforum.comoptimized for the decision on roblox-giftcards.com", "", nil, []string{"udrp@adrforum.com"})
+	for _, d := range glued.Domains {
+		if d == "adrforum.comoptimized" {
+			t.Errorf("glued text accepted as a domain: %v", glued.Domains)
+		}
+	}
+	if len(glued.Domains) == 0 || glued.Domains[0] != "roblox-giftcards.com" {
+		t.Errorf("glued: domains = %v", glued.Domains)
+	}
+
+	if c := AbuseCategories("Copyright © 2026 Example Inc. All rights reserved."); len(c) != 0 {
+		t.Errorf("footer alone gave categories %v", c)
+	}
+	if c := AbuseCategories("DMCA notice: this page infringes our copyright."); len(c) == 0 {
+		t.Error("a real copyright complaint lost its category")
+	}
+}
+
+func TestKnownTLD(t *testing.T) {
+	for _, h := range []string{"example.com", "daga88.mobile", "shop.co.uk", "x.xn--p1ai", "evil.example"} {
+		if !KnownTLD(h) {
+			t.Errorf("%s rejected", h)
+		}
+	}
+	for _, h := range []string{"adrforum.comoptimized", "report.pdfx", "nothing", "a.github"} {
+		if KnownTLD(h) {
+			t.Errorf("%s accepted", h)
+		}
+	}
+}

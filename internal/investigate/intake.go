@@ -108,6 +108,9 @@ type Reported struct {
 	// AsSent is how each host first appeared in the message: the link or
 	// name exactly as written, defanged or not.
 	AsSent map[string]string
+	// Disguised is true when a link's text shows one site and it goes to
+	// another, the mark of a phishing email.
+	Disguised bool
 }
 
 var (
@@ -127,6 +130,8 @@ var (
 		"spamcop.net": true, "abuseipdb.com": true, "virustotal.com": true, "urlscan.io": true, "phishtank.org": true, "apwg.org": true, "google.com": true}
 )
 
+var disguisedText = regexp.MustCompile(`(?i)(?:[a-z0-9-]+\.)+[a-z]{2,}`)
+
 // Sites that mostly appear in signatures and footers: kept, but ranked last.
 var lowValue = map[string]bool{"linkedin.com": true, "facebook.com": true, "twitter.com": true, "x.com": true, "instagram.com": true, "youtube.com": true,
 	"microsoft.com": true, "apple.com": true, "tiktok.com": true, "github.com": true, "wikipedia.org": true, "bit.ly": false}
@@ -134,6 +139,19 @@ var lowValue = map[string]bool{"linkedin.com": true, "facebook.com": true, "twit
 func registrable(host string) string { return RegisteredDomain(host) }
 
 var signOff = regexp.MustCompile(`(?im)^\s*(--\s*$|(best|kind|warm)?\s*regards\b|thanks?( you)?,?\s*$|many thanks|cheers,?\s*$|sincerely|yours (truly|faithfully)|mit freundlichen gr(ü|ue)(ß|ss)en|freundliche gr(ü|ue)(ß|ss)e|beste gr(ü|ue)(ß|ss)e|cordialement|saludos|atentamente|distinti saluti|cordiali saluti|met vriendelijke groet|med vänlig hälsning|pozdrawiam|s pozdravem|sent from my )`)
+
+// Copyright and legal footer lines: the brand's own site, not what's reported.
+var footerLine = regexp.MustCompile(`(?im)^.*(©|&copy;|\(c\)\s*\d{4}|\bcopyright\s*(?:\(c\)|\d{4})|all rights reserved|alle rechte vorbehalten|tous droits réservés|todos los derechos reservados|無断転載|著作権|版权所有|저작권).*$`)
+
+// splitFooter takes copyright and legal footer lines out of a text.
+func splitFooter(text string) (body, footer string) {
+	var f []string
+	body = footerLine.ReplaceAllStringFunc(text, func(m string) string {
+		f = append(f, m)
+		return ""
+	})
+	return body, strings.Join(f, "\n")
+}
 
 // splitSignature separates a message's text from its sign-off and signature,
 // at the last sign-off line in the second half of the text.
@@ -165,6 +183,17 @@ func WeakTarget(d string) bool { return officialDomain(d) || lowValue[registrabl
 // Defanged domains come first (reporters defang what they report), then
 // link hosts, then domains named in the subject and the text.
 func FindReported(subject, fresh, full string, links []string, exclude []string) Reported {
+	ls := make([]EmailLink, 0, len(links))
+	for _, l := range links {
+		ls = append(ls, EmailLink{URL: l})
+	}
+	return FindReportedLinks(subject, fresh, full, ls, exclude)
+}
+
+// FindReportedLinks is FindReported with the links' visible text, so a link
+// whose text shows one site but goes to another (a disguised link) counts
+// strongly for where it goes, and the site it pretends to be counts little.
+func FindReportedLinks(subject, fresh, full string, links []EmailLink, exclude []string) Reported {
 	skip := map[string]bool{}
 	for _, e := range exclude {
 		e = strings.ToLower(strings.Trim(strings.TrimSpace(e), "<>\" "))
@@ -194,7 +223,7 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 		}
 		d := t.Value
 		tld := d[strings.LastIndex(d, ".")+1:]
-		if fileExts[tld] || notReported[d] || notReported[registrable(d)] || skip[d] || skip[registrable(d)] {
+		if fileExts[tld] || !KnownTLD(d) || notReported[d] || notReported[registrable(d)] || skip[d] || skip[registrable(d)] {
 			return "", false
 		}
 		return d, true
@@ -283,14 +312,37 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 		}
 	}
 	body, signature := splitSignature(fresh)
+	body, footer := splitFooter(body)
+	fullBody, fullFooter := splitFooter(full)
 	scan("subject", subject, 4)
 	scan("fresh", body, 3)
-	scan("signature", signature, 0)
+	scan("signature", signature+"\n"+footer, 0)
 	source = "links"
+	disguised := false
+	pretended := map[string]bool{}
 	for _, l := range links {
-		addURL(l, 5)
+		if !l.Mismatch {
+			addURL(l.URL, 5)
+			continue
+		}
+		// Shows one site, goes to another: where it goes is what's reported.
+		disguised = true
+		addURL(l.URL, 40)
+		if m := disguisedText.FindString(l.Text); m != "" {
+			if d, ok := accept(Refang(m)); ok {
+				pretended[d] = true
+			}
+		}
 	}
-	scan("full", full, 1)
+	scan("full", fullBody, 1)
+	scan("footer", fullFooter, 0)
+	// The site a disguised link pretends to be is the brand being
+	// impersonated: keep it, but far down the list.
+	for d := range pretended {
+		if score[d] < 60 { // unless the report itself named it defanged
+			score[d] /= 4
+		}
+	}
 	sort.SliceStable(order, func(i, j int) bool { return score[order[i]] > score[order[j]] })
 	hostScore := func(raw string) int {
 		if u, err := url.Parse(raw); err == nil {
@@ -301,7 +353,7 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 		return 0
 	}
 	sort.SliceStable(urls, func(i, j int) bool { return hostScore(urls[i]) > hostScore(urls[j]) })
-	out := Reported{URLs: urls, AsSent: asSent}
+	out := Reported{URLs: urls, AsSent: asSent, Disguised: disguised}
 	if len(order) > 25 {
 		order = order[:25]
 	}
@@ -320,7 +372,10 @@ func FindReported(subject, fresh, full string, links []string, exclude []string)
 }
 
 // AbuseCategories names what a report seems to be about, from its words.
+// Copyright and legal footer lines are left out: "Copyright © Brand" in a
+// phishing email's footer doesn't make it a copyright complaint.
 func AbuseCategories(text string) []string {
+	text, _ = splitFooter(text)
 	t := strings.ToLower(text)
 	var out []string
 	for _, c := range []struct {
