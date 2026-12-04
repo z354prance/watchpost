@@ -748,12 +748,15 @@ func (a *App) importWatched(ctx context.Context, m *MailWatch, client *bronkra.C
 	feats := investigate.SorterFeatures(raw, subject, fresh)
 	sorterNote := ""
 	if caseID == 0 && !force {
+		if isInternal(senderAddr(an.From)) {
+			sorterNote = "internal mail, so the junk filter doesn't apply"
+		}
 		if blocked := senderIgnored(m.IgnoreSenders, an.From); blocked != "" {
 			record("junk", "Not opened: "+blocked+" is on this watch's ignore list", msgID, subject, an.From, 0)
 			a.sorterSave(ctx, m.ID, watchKey(f), 0, feats, "junk", 0.5, "ignore list")
 			return "junk", nil
 		}
-		if m.JunkFilter != "off" {
+		if m.JunkFilter != "off" && !isInternal(senderAddr(an.From)) {
 			j := investigate.CheckJunk(raw, fresh, m.JunkFilter == "strict")
 			model := a.sorterModel(ctx)
 			pj := -1.0
@@ -905,12 +908,25 @@ func (a *App) threadCase(ctx context.Context, m *MailWatch, an investigate.Email
 	// subject (one naming a site, a reference number or long enough to be
 	// particular) within 30 days. "Abuse report" alone isn't specific.
 	isReply := investigate.LooksLikeReply(an.Subject) || an.InReplyTo != ""
-	if from := parseAddrs(an.From); len(from) > 0 && !isReply && specificSubject(key) {
+	// For a report a colleague forwarded, "the sender" is the original
+	// reporter inside the forward, not the colleague.
+	sender := senderAddr(an.From)
+	internal := isInternal(sender)
+	if internal {
+		_, sender = forwardedReporter(an.BodyText)
+	}
+	if sender != "" && !isReply && specificSubject(key) {
 		var when time.Time
 		if db.QueryRowContext(ctx, `SELECT e.case_id, e.sent_at FROM emails e JOIN cases c ON c.id=e.case_id
-			WHERE e.subject_key=$1 AND e.direction='received' AND position($2 in lower(e.from_addr)) > 0 AND e.sent_at > now() - interval '30 days'
-			ORDER BY e.id DESC LIMIT 1`, key, strings.ToLower(from[0])).Scan(&caseID, &when) == nil {
+			WHERE e.subject_key=$1 AND e.direction='received' AND (position($2 in lower(e.from_addr)) > 0 OR position($2 in lower(c.reporter)) > 0)
+			AND e.sent_at > now() - interval '30 days'
+			ORDER BY e.id DESC LIMIT 1`, key, sender).Scan(&caseID, &when) == nil {
 			return caseID, "the same sender sent the same report on " + when.In(a.tz).Format("Jan 2")
+		}
+	}
+	if internal && len([]rune(key)) >= 6 {
+		if id, why := a.internalChain(ctx, m, an, key); id > 0 {
+			return id, why
 		}
 	}
 	if len([]rune(key)) < 6 || !isReply {
@@ -953,12 +969,61 @@ func (a *App) threadCase(ctx context.Context, m *MailWatch, an investigate.Email
 	return 0, ""
 }
 
+// internalChain keeps a chain of internal messages on one topic (legal
+// writing, a colleague following up) in one case: an open case from the
+// last 90 days with an email of the same subject that involved someone
+// internal, when the subject is specific, or when someone besides this
+// message's sender was on both.
+func (a *App) internalChain(ctx context.Context, m *MailWatch, an investigate.EmailAnalysis, key string) (int64, string) {
+	ours, _ := a.ourAddresses(ctx, m)
+	me := senderAddr(an.From)
+	here := map[string]bool{}
+	for _, list := range []string{an.From, an.To, an.Cc} {
+		for _, x := range parseAddrs(list) {
+			if x != me && !ours[x] {
+				here[x] = true
+			}
+		}
+	}
+	rows, err := a.db().QueryContext(ctx, `SELECT e.case_id, c.ref, e.from_addr, e.to_addr, e.cc_addr FROM emails e JOIN cases c ON c.id=e.case_id
+		WHERE e.subject_key=$1 AND c.status<>'closed' AND e.sent_at > now() - interval '90 days' ORDER BY e.id DESC LIMIT 50`, key)
+	if err != nil {
+		return 0, ""
+	}
+	defer rows.Close()
+	specific := specificSubject(key)
+	for rows.Next() {
+		var id int64
+		var ref, from, to, cc string
+		if rows.Scan(&id, &ref, &from, &to, &cc) != nil {
+			continue
+		}
+		hasInternal, shared := false, ""
+		for _, list := range []string{from, to, cc} {
+			for _, x := range parseAddrs(list) {
+				if isInternal(x) && !ours[x] {
+					hasInternal = true
+				}
+				if here[x] && shared == "" {
+					shared = x
+				}
+			}
+		}
+		switch {
+		case hasInternal && specific:
+			return id, "it continues an internal email chain on the same subject (" + ref + ")"
+		case hasInternal && shared != "":
+			return id, "it continues an internal email chain on the same subject with " + shared + " (" + ref + ")"
+		}
+	}
+	return 0, ""
+}
+
 // sameSenderSameTarget finds an open case for the same target that the same
 // sender reported in the last 7 days: a second report about the same site
 // (another link on it, a follow-up worded differently) joins the first.
-func (a *App) sameSenderSameTarget(ctx context.Context, an investigate.EmailAnalysis, kind, target string) (int64, string) {
-	from := parseAddrs(an.From)
-	if target == "" || len(from) == 0 || strings.TrimSpace(from[0]) == "" {
+func (a *App) sameSenderSameTarget(ctx context.Context, sender, kind, target string) (int64, string) {
+	if target == "" || sender == "" {
 		return 0, ""
 	}
 	var id int64
@@ -966,8 +1031,8 @@ func (a *App) sameSenderSameTarget(ctx context.Context, an investigate.EmailAnal
 	var when time.Time
 	err := a.db().QueryRowContext(ctx, `SELECT c.id, c.ref, max(e.sent_at) FROM cases c JOIN emails e ON e.case_id=c.id
 		WHERE c.status<>'closed' AND c.kind=$1 AND lower(c.target)=lower($2) AND e.direction='received'
-		AND position($3 in lower(e.from_addr)) > 0 AND e.sent_at > now() - interval '7 days'
-		GROUP BY c.id, c.ref ORDER BY max(e.sent_at) DESC LIMIT 1`, kind, target, strings.ToLower(from[0])).Scan(&id, &ref, &when)
+		AND (position($3 in lower(e.from_addr)) > 0 OR position($3 in lower(c.reporter)) > 0) AND e.sent_at > now() - interval '7 days'
+		GROUP BY c.id, c.ref ORDER BY max(e.sent_at) DESC LIMIT 1`, kind, target, strings.ToLower(sender)).Scan(&id, &ref, &when)
 	if err != nil {
 		return 0, ""
 	}
@@ -994,6 +1059,21 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	}
 	fresh, quoted := splitQuoted(body)
 	fresh = strings.TrimSpace(fresh)
+	// A colleague's forward: the report is in the forwarded part, and the
+	// person who reported it is its original sender.
+	internal := isInternal(senderAddr(an.From))
+	reporter, sender := an.From, senderAddr(an.From)
+	scanFresh := fresh
+	if internal {
+		if quoted != "" {
+			scanFresh = strings.TrimSpace(fresh + "\n\n" + quoted)
+		}
+		if as, addr := forwardedReporter(body); addr != "" {
+			reporter, sender = as+" (forwarded by "+an.From+")", addr
+		} else {
+			sender = "" // written internally: merging by sender doesn't apply
+		}
+	}
 	when := time.Now()
 	if an.SentAt != nil {
 		when = *an.SentAt
@@ -1009,7 +1089,9 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	for _, list := range []string{an.From, an.To, an.Cc, an.ReplyTo} {
 		exclude = append(exclude, parseAddrs(list)...)
 	}
-	rep := investigate.FindReportedLinks(subject, fresh, body, an.Links, exclude)
+	// The company's own domains are never what's reported.
+	exclude = append(exclude, internalDomains()...)
+	rep := investigate.FindReportedLinks(subject, scanFresh, body, an.Links, exclude)
 	// The case opens on the root domain of the reported site (a subdomain
 	// or a page link is trimmed to it), keeping what the report wrote.
 	kind, target, reportedAs := "complaint", "", ""
@@ -1027,7 +1109,7 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	case len(rep.IPs) > 0:
 		kind, target = "ip", rep.IPs[0]
 	}
-	if id, why := a.sameSenderSameTarget(ctx, an, kind, target); id > 0 {
+	if id, why := a.sameSenderSameTarget(ctx, sender, kind, target); id > 0 {
 		return id, why, nil
 	}
 	cats := investigate.AbuseCategories(subject + "\n" + fresh)
@@ -1047,7 +1129,10 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	}
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "Reported by %s to %s on %s. The sender and contents are as received and unverified; the full email is under Correspondence.",
-		fallback(an.From, "an unknown sender"), where, when.In(a.tz).Format("Jan 2, 2006 3:04 PM MST"))
+		fallback(reporter, "an unknown sender"), where, when.In(a.tz).Format("Jan 2, 2006 3:04 PM MST"))
+	if internal {
+		sb.WriteString("\n\nSent from inside the company; it may need a reply.")
+	}
 	if len(cats) > 0 {
 		fmt.Fprintf(&sb, "\n\nAppears to be about: %s.", strings.Join(cats, ", "))
 	}
@@ -1095,12 +1180,16 @@ func (a *App) caseFromEmail(ctx context.Context, m *MailWatch, an investigate.Em
 	err = a.db().QueryRowContext(ctx, `INSERT INTO cases (ref, kind, title, target, summary, reporter, priority, assignee_id, created_by, status, group_id,
 		inbox_address, inbox_kind, letterhead_id, reported_as)
 		VALUES ('WP-' || nextval('case_number_seq'), $1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $7::bigint IS NULL THEN 'new' ELSE 'investigating' END, $9, $10, $11, $12, $13)
-		RETURNING id, ref, version`, kind, clip(title, 200), clip(target, 2000), clip(sb.String(), 20000), clip(an.From, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID),
+		RETURNING id, ref, version`, kind, clip(title, 200), clip(target, 2000), clip(sb.String(), 20000), clip(reporter, 500), m.Priority, assignee, m.OwnerID, nullID(m.GroupID),
 		m.Address, m.InboxKind, nullID(m.LetterheadID), clip(reportedAs, 500)).Scan(&id, &ref, &version)
 	if err != nil {
 		return 0, "", err
 	}
-	for _, t := range append(append(strings.Split(m.Tags, ","), "watched-folder", m.InboxKind+"-inbox"), cats...) {
+	tags := append(append(strings.Split(m.Tags, ","), "watched-folder", m.InboxKind+"-inbox"), cats...)
+	if internal {
+		tags = append(tags, "internal")
+	}
+	for _, t := range tags {
 		if t = normTag(t); t != "" {
 			a.db().ExecContext(ctx, `INSERT INTO case_tags VALUES ($1,$2) ON CONFLICT DO NOTHING`, id, t)
 		}

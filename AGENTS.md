@@ -27,4 +27,5 @@ Code conventions:
 - The sorter learns only from people's decisions (and, at half weight, rule skips), never from its own, so it can't reinforce itself.
 - Hydra (website screenshots) never fetches target sites from Watchpost; only the external capture server does. Images from it are untrusted until `checkPNG` and the SHA-256 match pass (`hydraClient.image`). Keep those checks before anything is stored, and keep its address and key admin-configured (environment), never user-supplied.
 - Hydra rows are the audit record: when an image leaves Hydra (downloaded, linked to a case, dismissed), clear `image` and set `removed_at`/`removed_by`; don't delete the row.
+- Internal mail (`internalmail.go`, `INTERNAL_DOMAINS`): never junk-filtered, the company's domains are never targets, sender-based merging uses the forwarded original reporter (never the colleague), and internal chains join by subject only when specific or sharing another participant.
 - Run `go vet ./... && go test ./...` before pushing.
