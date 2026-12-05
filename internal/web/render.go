@@ -182,6 +182,7 @@ func (a *App) funcs() template.FuncMap {
 			b, _ := json.MarshalIndent(v, "", "  ")
 			return string(b)
 		},
+		"deref": func(b *bool) bool { return b != nil && *b },
 		"bytes": func(v any) string {
 			switch n := v.(type) {
 			case int:

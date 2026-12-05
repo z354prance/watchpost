@@ -238,3 +238,34 @@
     }
   });
 })();
+
+// Mail review: keyboard shortcuts. J/K move through the list; C, A and D
+// jump to the create, add-to-case and dismiss fields; X and M press the
+// junk and claim buttons. Ignored while typing in a field.
+(function () {
+  var root = document.querySelector("[data-review]");
+  if (!root) return;
+  document.addEventListener("keydown", function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    var k = e.key.toLowerCase();
+    if (k === "j" && root.dataset.next) { location.href = root.dataset.next; return; }
+    if (k === "k" && root.dataset.prev) { location.href = root.dataset.prev; return; }
+    var b = root.querySelector('[data-key="' + k + '"]');
+    if (!b) return;
+    e.preventDefault();
+    if (b.dataset.focus) {
+      var f = document.querySelector(b.dataset.focus);
+      if (f) { f.scrollIntoView({ block: "center" }); f.focus(); if (f.select) f.select(); }
+    } else {
+      b.click();
+    }
+  });
+  root.querySelectorAll("[data-focus]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var f = document.querySelector(b.dataset.focus);
+      if (f) { f.scrollIntoView({ block: "center" }); f.focus(); }
+    });
+  });
+})();

@@ -1,49 +1,150 @@
 {{define "content"}}
-{{$d := .Data}}{{$u := .User}}
+{{$d := .Data}}{{$u := .User}}{{$it := $d.Item}}
 <div class="head"><div class="grow"><h1>Mail review</h1>
-  <div class="sub">New reports from <a href="/mail-watches">watched folders</a> wait here instead of opening cases on their own. Open one to read it, then create a case from it, add it to a case, or dismiss it. Replies to a case join that case automatically.</div></div></div>
-<nav class="tabs" aria-label="Mail review">
-  <a href="/mail-review" class="{{if eq $d.Tab "waiting"}}on{{end}}">To review{{if $d.Waiting}} <span class="count">{{$d.Waiting}}</span>{{end}}</a>
-  <a href="/mail-review?tab=junk" class="{{if eq $d.Tab "junk"}}on{{end}}">Junk{{if $d.Junk}} <span class="count">{{$d.Junk}}</span>{{end}}</a>
-  <a href="/mail-review?tab=handled" class="{{if eq $d.Tab "handled"}}on{{end}}">Handled</a>
-</nav>
-{{if ne $d.Tab "handled"}}
-<form id="bulk" method="post" action="/mail-review/bulk" class="bulkbar" data-bulk data-bulk-noun="email">{{template "csrf" $u}}<input type="hidden" name="tab" value="{{$d.Tab}}">
-  <span class="small"><b data-bulk-count>0</b> selected</span>
-  <select name="action" aria-label="Action" data-bulk-action>
-    <option value="">Choose an action…</option>
-    <option value="add">Add to a case…</option>
-    <option value="dismiss">Dismiss…</option>
-    <option value="claim">Claim</option>
-    {{if eq $d.Tab "junk"}}<option value="notjunk">Not junk: move to the review list</option>{{else}}<option value="junk">Move to Junk</option>{{end}}
-  </select>
-  <input type="text" name="into" placeholder="Case ID, e.g. WP-1234" aria-label="Case ID" data-for="add">
-  <select name="reason" aria-label="Why" data-for="dismiss">{{range $d.Reasons}}{{if ne . "Other"}}<option>{{.}}</option>{{end}}{{end}}</select>
-  <button class="btn sm primary">Apply</button>
-</form>
-{{end}}
-<section class="card flush">
-  <table>
-    <thead><tr>{{if ne $d.Tab "handled"}}<th class="sel"><input type="checkbox" aria-label="Select all" data-bulk-all></th>{{end}}<th>Email</th><th class="hide-sm">Suggested</th><th class="hide-sm">{{if eq $d.Tab "handled"}}Outcome{{else}}Received{{end}}</th></tr></thead>
-    <tbody>
-    {{range $d.Items}}
-    <tr>
-      {{if ne $d.Tab "handled"}}<td class="sel"><input type="checkbox" name="ids" value="{{.ID}}" form="bulk" aria-label="Select {{.Subject}}"></td>{{end}}
-      <td><a href="/mail-review/{{.ID}}"><b>{{short .Subject 110}}</b></a>
-        <div class="small muted break">{{short .Sender 90}}</div>
-        {{if .ClaimedBy}}<div class="tiny"><span class="tag">{{.ClaimedBy}} is looking at this</span></div>{{end}}
-        {{if .Junk}}{{with .Note}}<div class="tiny">Junk: {{short . 140}}</div>{{end}}{{end}}</td>
-      <td class="hide-sm small">{{if .Target}}<span class="mono">{{short .Target 60}}</span>{{else}}<span class="muted">no target found</span>{{end}}
-        <div class="tiny">{{.ReqName}}{{with .Due}} · due {{date .}}{{end}}</div>
-        {{if .SuggestRef}}<div class="tiny">Related: <a href="/cases/{{.SuggestRef}}">{{.SuggestRef}}</a> · {{short .SuggestWhy 90}}</div>{{end}}</td>
-      <td class="hide-sm small">{{if eq $d.Tab "handled"}}
-          {{if eq .Status "created"}}Opened {{if .CaseRef}}<a href="/cases/{{.CaseRef}}">{{.CaseRef}}</a>{{end}}{{else if eq .Status "added"}}Added to {{if .CaseRef}}<a href="/cases/{{.CaseRef}}">{{.CaseRef}}</a>{{end}}{{else}}Dismissed: {{.Dismissed}}{{end}}
-          <div class="tiny">{{.HandledBy}}{{with .HandledAt}} · <time datetime="{{iso .}}">{{time .}}</time>{{end}}</div>
-        {{else}}{{with .Received}}<time datetime="{{iso .}}">{{time .}}</time>{{else}}<time datetime="{{iso .Queued}}">{{time .Queued}}</time>{{end}}
-          <div class="tiny">{{.WatchName}}</div>{{end}}</td>
-    </tr>
-    {{else}}<tr><td colspan="4" class="empty">{{if eq $d.Tab "waiting"}}Nothing waiting. New reports from watched folders appear here.{{else if eq $d.Tab "junk"}}No junk waiting.{{else}}Nothing handled yet.{{end}}</td></tr>{{end}}
-    </tbody>
-  </table>
-</section>
+  <div class="sub">New reports from <a href="/mail-watches">watched folders</a> wait here; replies to a case join it on their own.
+    <span class="nowrap"><span class="kbd">J</span>/<span class="kbd">K</span> next/previous · <span class="kbd">C</span> create case · <span class="kbd">A</span> add to case · <span class="kbd">D</span> dismiss · <span class="kbd">X</span> junk · <span class="kbd">M</span> claim</span></div></div></div>
+
+<div class="mr" data-review{{with $d.NextID}} data-next="/mail-review/{{.}}"{{end}}{{with $d.PrevID}} data-prev="/mail-review/{{.}}"{{end}}>
+ <div class="mr-list">
+  <nav class="tabs mr-tabs" aria-label="Mail review">
+    <a href="/mail-review" class="{{if eq $d.Tab "waiting"}}on{{end}}">To review{{if $d.Waiting}} <span class="count">{{$d.Waiting}}</span>{{end}}</a>
+    <a href="/mail-review?tab=junk" class="{{if eq $d.Tab "junk"}}on{{end}}">Junk{{if $d.Junk}} <span class="count">{{$d.Junk}}</span>{{end}}</a>
+    <a href="/mail-review?tab=handled" class="{{if eq $d.Tab "handled"}}on{{end}}">Handled</a>
+  </nav>
+  {{if and (ne $d.Tab "handled") $d.Items}}
+  <form id="bulk" method="post" action="/mail-review/bulk" class="mr-bulk" data-bulk data-bulk-noun="email">{{template "csrf" $u}}<input type="hidden" name="tab" value="{{$d.Tab}}">
+    <label class="tiny"><input type="checkbox" aria-label="Select all" data-bulk-all> <b data-bulk-count>0</b> selected</label>
+    <select name="action" aria-label="Action" data-bulk-action>
+      <option value="">Act on ticked…</option>
+      <option value="add">Add to a case…</option>
+      <option value="dismiss">Dismiss…</option>
+      <option value="claim">Claim</option>
+      {{if eq $d.Tab "junk"}}<option value="notjunk">Not junk</option>{{else}}<option value="junk">Move to Junk</option>{{end}}
+    </select>
+    <input type="text" name="into" placeholder="WP-1234" aria-label="Case ID" data-for="add" class="w110">
+    <select name="reason" aria-label="Why" data-for="dismiss">{{range $d.Reasons}}{{if ne . "Other"}}<option>{{.}}</option>{{end}}{{end}}</select>
+    <button class="btn sm primary">Apply</button>
+  </form>
+  {{end}}
+  <div class="mr-rows">
+  {{range $d.Items}}
+    <div class="mr-row{{if and $it (eq .ID $it.ID)}} on{{end}}">
+      {{if ne $d.Tab "handled"}}<input type="checkbox" name="ids" value="{{.ID}}" form="bulk" aria-label="Select {{.Subject}}">{{end}}
+      <a href="/mail-review/{{.ID}}" class="mr-link">
+        <span class="mr-subj">{{short .Subject 110}}</span>
+        <span class="mr-who">{{short .Sender 60}} · {{with .Received}}{{time .}}{{else}}{{time .Queued}}{{end}}</span>
+        <span class="mr-meta">
+          {{if index $d.Trusted .ID}}<span class="badge trust">✓ Trusted</span>{{end}}
+          {{with .ICANNLabel}}<span class="badge icann">ICANN · {{.}}</span>{{end}}
+          {{if eq .ReqType "law_enforcement"}}<span class="badge le">Law enforcement</span>{{end}}
+          {{with .Precheck}}{{if .Ours}}<span class="badge">our registrar</span>{{end}}{{if and .Resolves (not (deref .Resolves))}}<span class="badge down">doesn't resolve</span>{{end}}{{end}}
+          {{if eq $d.Tab "handled"}}{{if eq .Status "created"}}Opened {{.CaseRef}}{{else if eq .Status "added"}}Added to {{.CaseRef}}{{else}}Dismissed{{end}}
+          {{else}}{{if .Target}}<span class="mono">{{short .Target 40}}</span>{{else}}no target{{end}}{{with .Due}} · due {{date .}}{{end}}{{end}}
+          {{if .SuggestRef}}<span class="badge">related {{.SuggestRef}}</span>{{end}}
+          {{if .ClaimedBy}}<span class="badge">{{.ClaimedBy}} is on it</span>{{end}}
+        </span>
+      </a>
+    </div>
+  {{else}}<p class="empty p24">{{if eq $d.Tab "waiting"}}Nothing waiting. New reports from watched folders appear here.{{else if eq $d.Tab "junk"}}No junk waiting.{{else}}Nothing handled yet.{{end}}</p>{{end}}
+  </div>
+ </div>
+
+ {{if $it}}{{$an := $d.An}}
+ <div class="mr-read">
+  <div class="mr-mail">
+    <div class="tiny muted">{{$it.WatchName}}{{with $it.Folder}} · {{.}}{{end}} · <a href="/mail-review/{{$it.ID}}/eml">Download .eml</a></div>
+    <h2 class="mt6 break">{{$it.Subject}}</h2>
+    {{if ne $it.Status "waiting"}}
+    <p class="notice info small mt8">{{if eq $it.Status "created"}}A case was opened from this email: <a href="/cases/{{$it.CaseRef}}">{{$it.CaseRef}}</a>{{else if eq $it.Status "added"}}Added to <a href="/cases/{{$it.CaseRef}}">{{$it.CaseRef}}</a>{{else}}Dismissed: {{$it.Dismissed}}{{end}}, by {{$it.HandledBy}}{{with $it.HandledAt}} on {{time .}}{{end}}.
+      {{if eq $it.Status "dismissed"}}<form class="inl" method="post" action="/mail-review/{{$it.ID}}">{{template "csrf" $u}}<input type="hidden" name="action" value="restore"><button class="linkbtn">Bring it back</button></form>{{end}}</p>
+    {{end}}
+    <dl class="kv small mt8">
+      <dt>From</dt><dd class="break">{{$an.From}}{{if $d.IsTrusted}} <span class="badge trust">✓ Trusted{{with $d.Track}}{{if .Total}} · {{.Total}} reports, {{.Acted}} acted on{{end}}{{end}}</span>{{else}}{{with $d.Track}}{{if .Total}} <span class="tiny muted">{{.Total}} earlier reports, {{.Acted}} acted on</span>{{end}}{{end}}{{end}}</dd>
+      {{with $an.ReplyTo}}<dt>Reply-To</dt><dd class="break">{{.}}</dd>{{end}}
+      <dt>To</dt><dd class="break">{{short $an.To 300}}</dd>
+      {{with $an.Cc}}<dt>Cc</dt><dd class="break">{{short . 300}}</dd>{{end}}
+      <dt>Date</dt><dd>{{with $an.SentAt}}{{time .}}{{else}}{{if $an.Date}}{{$an.Date}}{{else}}<span class="muted">not given</span>{{end}}{{end}}</dd>
+    </dl>
+    {{if eq $it.Status "waiting"}}
+    <div class="mr-actions">
+      <button class="btn primary sm" type="button" data-key="c" data-focus="#mr-title">Create case <span class="kbd">C</span></button>
+      <button class="btn sm" type="button" data-key="a" data-focus="#mr-into">Add to case <span class="kbd">A</span></button>
+      <button class="btn sm" type="button" data-key="d" data-focus="#mr-reason">Dismiss <span class="kbd">D</span></button>
+      <form class="inl" method="post" action="/mail-review/{{$it.ID}}">{{template "csrf" $u}}{{with $d.NextID}}<input type="hidden" name="next" value="{{.}}">{{end}}
+        {{if $it.Junk}}<input type="hidden" name="action" value="notjunk"><button class="btn sm" data-key="x">Not junk <span class="kbd">X</span></button>
+        {{else}}<input type="hidden" name="action" value="junk"><button class="btn sm" data-key="x">Junk <span class="kbd">X</span></button>{{end}}</form>
+      <form class="inl" method="post" action="/mail-review/{{$it.ID}}">{{template "csrf" $u}}
+        {{if eq $it.ClaimedByID $u.ID}}<input type="hidden" name="action" value="unclaim"><button class="btn sm" data-key="m">Release <span class="kbd">M</span></button>
+        {{else}}<input type="hidden" name="action" value="claim"><button class="btn sm" data-key="m">{{if $it.ClaimedBy}}Take over{{else}}Claim{{end}} <span class="kbd">M</span></button>{{end}}</form>
+    </div>
+    {{if $it.ClaimedBy}}<p class="tiny mt4">{{$it.ClaimedBy}} is looking at this{{with $it.ClaimedAt}} (since {{time .}}){{end}}.</p>{{end}}
+    {{if $it.Junk}}{{with $it.Note}}<p class="notice small mt8">In Junk because {{.}}.</p>{{end}}{{end}}
+    {{end}}
+    {{if $it.Truncated}}<p class="tiny mt8">Bronkra shortened this copy; the full message and attachments are fetched when it goes into a case.</p>{{end}}
+    <pre class="mailbody mt12">{{if $d.Fresh}}{{$d.Fresh}}{{else}}(no text){{end}}</pre>
+    {{with $d.Quoted}}<details class="bare mt8"><summary class="small">Show the quoted or forwarded part</summary><pre class="mailbody quoted">{{.}}</pre></details>{{end}}
+    {{if $d.Images}}<h3 class="small mt16">Pictures in the email</h3>
+      <div class="mail-images mt8">{{range $d.Images}}<a href="/mail-review/{{$it.ID}}/image/{{.N}}" target="_blank" rel="noopener"><img src="/mail-review/{{$it.ID}}/image/{{.N}}" alt="{{.Name}}" loading="lazy"></a>{{end}}</div>{{end}}
+    {{if $d.Files}}<h3 class="small mt16">Attachments</h3><ul class="list small">{{range $d.Files}}<li class="break">{{if .Name}}{{.Name}}{{else}}(unnamed){{end}} <span class="muted">· {{.Type}} · {{bytes .Size}}</span></li>{{end}}</ul>{{end}}
+    {{if $d.Links}}<h3 class="small mt16">Links (as text; open them with Hydra or the URL inspector)</h3><ul class="list small mono">{{range $d.Links}}<li class="break">{{.}}</li>{{end}}</ul>{{end}}
+  </div>
+
+  {{if eq $it.Status "waiting"}}{{$p := $d.Plan}}
+  <aside class="mr-side">
+    <h3 class="small">What Watchpost found</h3>
+    <dl class="kv small mt8">
+      <dt>Target</dt><dd class="mono break">{{if $p.Target}}{{$p.Target}}{{else}}<span class="muted">none found</span>{{end}}</dd>
+      {{with $it.Precheck}}
+        <dt>Registrar</dt><dd>{{if .Registrar}}{{.Registrar}}{{if .Ours}} <span class="badge">ours</span>{{end}}{{else if .RDAPFailed}}<span class="muted">unavailable</span>{{else}}<span class="muted">not given</span>{{end}}</dd>
+        {{if .Registered}}<dt>Registered</dt><dd>{{.Registered}}{{$age := .AgeDays}}{{if and (ge $age 0) (lt $age 31)}} <span class="badge camp">{{$age}} days ago</span>{{end}}</dd>{{end}}
+        <dt>Resolves</dt><dd>{{if not .Resolves}}<span class="muted">unavailable</span>{{else if deref .Resolves}}yes{{with .IPs}} · {{index . 0}}{{end}}{{else}}<b>no</b>{{end}}{{if .OnHold}} · on hold{{end}}</dd>
+        <dt>Checked</dt><dd class="tiny">{{time .Checked}}, from DNS and registration data only</dd>
+      {{else}}{{if eq $p.Kind "domain"}}<dt>Checks</dt><dd class="tiny muted">running…</dd>{{end}}{{end}}
+      <dt>Request</dt><dd>{{$d.ReqName}}{{with $it.ICANNLabel}} · {{.}}{{end}}{{if $d.Due}} · due {{$d.Due}}{{end}}</dd>
+    </dl>
+    {{with $d.SharedHosting}}<p class="notice small mt8"><b>Shares hosting with {{.}} open case(s).</b> It may be part of a campaign.</p>{{end}}
+
+    {{if $it.SuggestRef}}
+    <div class="mr-box">
+      <b class="small">Looks related to <a href="/cases/{{$it.SuggestRef}}">{{$it.SuggestRef}}</a></b>
+      <p class="tiny">{{short $it.SuggestText 80}}. Because {{$it.SuggestWhy}}.</p>
+      <form method="post" action="/mail-review/{{$it.ID}}">{{template "csrf" $u}}<input type="hidden" name="action" value="add"><input type="hidden" name="into" value="{{$it.SuggestRef}}">{{with $d.NextID}}<input type="hidden" name="next" value="{{.}}">{{end}}
+        <button class="btn sm primary">Add to {{$it.SuggestRef}}</button></form>
+    </div>
+    {{end}}
+
+    <form method="post" action="/mail-review/{{$it.ID}}" class="mr-box" id="mr-create">{{template "csrf" $u}}<input type="hidden" name="action" value="create">{{with $d.NextID}}<input type="hidden" name="next" value="{{.}}">{{end}}
+      <b class="small">Create a case</b>
+      <div class="field mt8"><label for="mr-title">Title</label><input id="mr-title" name="title" value="{{$p.Title}}" required></div>
+      <div class="fields g2">
+        <div class="field"><label for="mr-pri">Priority</label><select id="mr-pri" name="priority">{{range $d.Priorities}}<option{{if eq . $d.Priority}} selected{{end}}>{{.}}</option>{{end}}</select></div>
+        <div class="field"><label for="mr-due">Due</label><input id="mr-due" type="date" name="due_on" value="{{$d.Due}}"></div>
+      </div>
+      <div class="field"><label for="mr-who">Assign to</label><select id="mr-who" name="assignee"><option value="">Nobody yet</option>{{range $d.People}}<option value="{{.ID}}"{{if eq .ID $d.Assignee}} selected{{end}}>{{if .Name}}{{.Name}}{{else}}{{.Email}}{{end}}{{if eq .ID $u.ID}} (me){{end}}</option>{{end}}</select></div>
+      <details class="bare"><summary class="small">More: type, target, tags, summary</summary>
+        <div class="field mt8"><label for="mr-kind">Type</label><select id="mr-kind" name="kind">{{range $d.Kinds}}<option value="{{.}}"{{if eq . $p.Kind}} selected{{end}}>{{title .}}</option>{{end}}</select></div>
+        <div class="field"><label for="mr-target">Target</label><input id="mr-target" name="target" class="mono" value="{{$p.Target}}" placeholder="example.com">
+          {{with $p.ReportedAs}}<div class="hint">Reported as <span class="mono">{{.}}</span>.</div>{{end}}</div>
+        <div class="field"><label for="mr-tags">Extra tags</label><input id="mr-tags" name="tags" placeholder="comma, separated">
+          {{with $p.Cats}}<div class="hint">Also tagged: {{range $i, $c := .}}{{if $i}}, {{end}}{{$c}}{{end}}.</div>{{end}}</div>
+        <div class="field"><label for="mr-sum">Summary</label><textarea id="mr-sum" name="summary" class="minh140">{{$p.Summary}}</textarea></div>
+      </details>
+      <div class="inline mt8"><button class="btn primary">Create case</button><label class="tiny"><input type="checkbox" name="stay" value="1"> then open it</label></div>
+    </form>
+
+    <form method="post" action="/mail-review/{{$it.ID}}" class="mr-box">{{template "csrf" $u}}<input type="hidden" name="action" value="add">{{with $d.NextID}}<input type="hidden" name="next" value="{{.}}">{{end}}
+      <b class="small">Add to a case</b>
+      <div class="inline mt8"><input id="mr-into" name="into" placeholder="WP-1234" aria-label="Case ID" required class="w140"><button class="btn sm">Add</button></div>
+    </form>
+
+    <form method="post" action="/mail-review/{{$it.ID}}" class="mr-box">{{template "csrf" $u}}<input type="hidden" name="action" value="dismiss">{{with $d.NextID}}<input type="hidden" name="next" value="{{.}}">{{end}}
+      <b class="small">Dismiss</b>
+      <div class="inline mt8"><select id="mr-reason" name="reason" aria-label="Why">{{range $d.Reasons}}<option>{{.}}</option>{{end}}</select><button class="btn sm">Dismiss</button></div>
+      <input name="reason_note" placeholder="A note (needed for Other)" aria-label="Note" class="mt8">
+    </form>
+  </aside>
+  {{end}}
+ </div>
+ {{end}}
+</div>
 {{end}}

@@ -24,21 +24,25 @@ type TriageSettings struct {
 	OurRegistrars     string         // one per line: registrar name, or IANA ID
 	DueDays           map[string]int // request type → working days (0: no due date)
 	InternalReplyDays int            // 0: no reply follow-ups
+	TrustedReporters  string         // one per line: an address, or a domain
 }
 
 // requestTypeOrder is the order the settings page lists request types in.
-var requestTypeOrder = []string{"law_enforcement", "legal_request", "data_request", "takedown_request", "abuse_report", "complaint"}
+var requestTypeOrder = []string{"icann_notice", "law_enforcement", "legal_request", "data_request", "takedown_request", "abuse_report", "complaint"}
 
 var requestTypeNames = map[string]string{
-	"law_enforcement": "Law-enforcement requests", "legal_request": "Legal requests", "data_request": "Data and disclosure requests",
+	"icann_notice": "ICANN Compliance notices", "law_enforcement": "Law-enforcement requests", "legal_request": "Legal requests", "data_request": "Data and disclosure requests",
 	"takedown_request": "Takedown requests", "abuse_report": "Abuse reports", "complaint": "Complaints and everything else",
 }
 
 func (a *App) triageSettings(ctx context.Context) TriageSettings {
 	s := TriageSettings{DueDays: map[string]int{}}
 	var raw []byte
-	a.db().QueryRowContext(ctx, `SELECT our_registrars, due_days, internal_reply_days FROM app_settings WHERE id=1`).Scan(&s.OurRegistrars, &raw, &s.InternalReplyDays)
+	a.db().QueryRowContext(ctx, `SELECT our_registrars, due_days, internal_reply_days, trusted_reporters FROM app_settings WHERE id=1`).Scan(&s.OurRegistrars, &raw, &s.InternalReplyDays, &s.TrustedReporters)
 	json.Unmarshal(raw, &s.DueDays)
+	if _, ok := s.DueDays["icann_notice"]; !ok {
+		s.DueDays["icann_notice"] = 5 // when the notice doesn't state a reply-by date
+	}
 	return s
 }
 
@@ -244,6 +248,12 @@ func (a *App) adminTriageSave(w http.ResponseWriter, r *http.Request, u *User) {
 			lines = append(lines, clip(l, 200))
 		}
 	}
+	var trusted []string
+	for _, l := range strings.Split(r.FormValue("trusted_reporters"), "\n") {
+		if l = strings.ToLower(strings.TrimSpace(l)); l != "" && len(trusted) < 500 {
+			trusted = append(trusted, clip(l, 200))
+		}
+	}
 	days := map[string]int{}
 	for _, k := range requestTypeOrder {
 		n, err := strconv.Atoi(strings.TrimSpace(r.FormValue("due_" + k)))
@@ -258,11 +268,11 @@ func (a *App) adminTriageSave(w http.ResponseWriter, r *http.Request, u *User) {
 		flashErr(w, "Reply reminder days must be a whole number from 0 to 30.")
 		return
 	}
-	q := `SELECT our_registrars, due_days, internal_reply_days FROM app_settings WHERE $1::int=1 LIMIT 1`
+	q := `SELECT our_registrars, due_days, internal_reply_days, trusted_reporters FROM app_settings WHERE $1::int=1 LIMIT 1`
 	before := a.snapshotRow(ctx, q, 1)
 	dj, _ := json.Marshal(days)
-	if _, err := a.db().ExecContext(ctx, `UPDATE app_settings SET our_registrars=$1, due_days=$2, internal_reply_days=$3, updated_by=$4, updated_at=now() WHERE id=1`,
-		strings.Join(lines, "\n"), dj, reply, u.ID); err != nil {
+	if _, err := a.db().ExecContext(ctx, `UPDATE app_settings SET our_registrars=$1, due_days=$2, internal_reply_days=$3, trusted_reporters=$5, updated_by=$4, updated_at=now() WHERE id=1`,
+		strings.Join(lines, "\n"), dj, reply, u.ID, strings.Join(trusted, "\n")); err != nil {
 		flashErr(w, "Could not save the settings.")
 		return
 	}

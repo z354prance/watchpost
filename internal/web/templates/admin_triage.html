@@ -20,6 +20,13 @@
       </tbody></table>
     </section>
     <section class="card">
+      <h2>Trusted reporters</h2>
+      <p class="small muted">Reports from these senders are labelled <span class="tag">trusted</span> in Mail review, with their track record (how many of their reports were acted on). It's only a label: it changes nothing else.</p>
+      <div class="field mt12"><label for="trusted">Addresses or domains, one per line</label>
+        <textarea id="trusted" name="trusted_reporters" class="mono minh140" placeholder="fraud@bank.example&#10;netcraft.com">{{$s.TrustedReporters}}</textarea>
+        <div class="hint">A domain also covers its subdomains. Forwarded reports count by the original sender.</div></div>
+    </section>
+    <section class="card">
       <h2>Internal mail</h2>
       <div class="field"><label for="ird">Reply reminder (working days)</label>
         <input id="ird" type="number" name="internal_reply_days" value="{{$s.InternalReplyDays}}" min="0" max="30" class="w80">
@@ -29,6 +36,7 @@
   </div>
   <aside class="stack">
     <section class="card"><h2>How request types are recognised</h2><ul class="list small">
+      <li><b>ICANN Compliance notices</b>: sent from icann.org. The round (1st, 2nd, 3rd notice, notice of breach) is read from the email, and so is the reply-by date when it states one; otherwise these days apply.</li>
       <li><b>Law enforcement</b>: sent from a government or police domain, or mentions police, subpoena, court order, warrant, emergency disclosure.</li>
       <li><b>Data requests</b>: disclosure, registrant or registration data, GDPR, data subject requests.</li>
       <li><b>Legal</b>: legal hold, cease and desist, attorney or counsel, UDRP or URS, litigation; or internal mail from a legal address.</li>

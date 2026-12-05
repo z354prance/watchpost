@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -27,6 +29,9 @@ type emailPlan struct {
 	Cats                     []string
 	ReqType, Due             string
 	Internal                 bool
+	SenderAddr               string // the reporter's address (a forward's original sender)
+	ICANNRound               int    // -1: not an ICANN notice
+	ICANNReplyBy             string // stated in the notice
 	Rep                      investigate.Reported
 	Fresh, Quoted            string
 	Subject                  string
@@ -107,6 +112,21 @@ func (a *App) planEmailCase(ctx context.Context, m *MailWatch, an investigate.Em
 	p.ReqType = requestType(subject, scanFresh, an.From, cats)
 	ts := a.triageSettings(ctx)
 	p.Due = a.dueFor(ts, p.ReqType)
+	p.SenderAddr = sender
+	if p.SenderAddr == "" {
+		p.SenderAddr = senderAddr(an.From)
+	}
+	p.ICANNRound = -1
+	if isICANN(p.SenderAddr) {
+		// An ICANN Compliance notice: its own deadline, read from the notice
+		// when it states one.
+		p.ReqType = "icann_notice"
+		p.ICANNRound, p.ICANNReplyBy = icannNotice(subject, scanFresh, time.Now().In(a.tz))
+		p.Due = a.dueFor(ts, p.ReqType)
+		if p.ICANNReplyBy != "" {
+			p.Due = p.ICANNReplyBy // the notice's own deadline is the one that counts
+		}
+	}
 
 	p.Title = investigate.StripSubjectPrefixes(subject)
 	if p.Title == "" {
@@ -122,7 +142,12 @@ func (a *App) planEmailCase(ctx context.Context, m *MailWatch, an investigate.Em
 	if internal {
 		sb.WriteString("\n\nSent from inside the company; it may need a reply.")
 	}
-	if p.Due != "" {
+	switch {
+	case p.ICANNReplyBy != "" && p.Due == p.ICANNReplyBy:
+		fmt.Fprintf(&sb, "\n\nICANN Compliance %s: reply by %s, as stated in the notice.", icannRoundName(p.ICANNRound), p.Due)
+	case p.ReqType == "icann_notice":
+		fmt.Fprintf(&sb, "\n\nICANN Compliance %s: no reply-by date found in the notice, so due %s (%d working days, Admin → Intake & triage). Check the notice.", icannRoundName(p.ICANNRound), p.Due, ts.DueDays[p.ReqType])
+	case p.Due != "":
 		fmt.Fprintf(&sb, "\n\nDue %s: %s get %d working day(s) (Admin → Intake & triage).", p.Due, strings.ToLower(requestTypeNames[p.ReqType]), ts.DueDays[p.ReqType])
 	}
 	if len(cats) > 0 {
@@ -208,6 +233,9 @@ func (a *App) createCaseFromPlan(ctx context.Context, m *MailWatch, p emailPlan,
 	if p.ReqType != "abuse_report" && p.ReqType != "complaint" {
 		tags = append(tags, strings.ReplaceAll(p.ReqType, "_", "-"))
 	}
+	if p.ICANNRound > 0 {
+		tags = append(tags, fmt.Sprintf("icann-round-%d", p.ICANNRound))
+	}
 	tags = append(tags, ch.Tags...)
 	for _, t := range tags {
 		if t = normTag(t); t != "" {
@@ -266,21 +294,33 @@ func (a *App) queueReview(ctx context.Context, m *MailWatch, f bronkra.Found, ra
 		received = *an.SentAt
 	}
 	var id int64
+	var round, replyBy any
+	if p.ICANNRound >= 0 {
+		round = p.ICANNRound
+	}
+	if p.ICANNReplyBy != "" {
+		replyBy = p.ICANNReplyBy
+	}
 	err := a.db().QueryRowContext(context.WithoutCancel(ctx), `INSERT INTO mail_review (watch_id, remote_key, message_id, subject, sender, received_at,
-		raw, body_text, truncated, junk, note, kind, target, title, request_type, due_on, suggest_case_id, suggest_why)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::date,$17,$18)
+		raw, body_text, truncated, junk, note, kind, target, title, request_type, due_on, suggest_case_id, suggest_why,
+		sender_addr, icann_round, icann_reply_by)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::date,$17,$18,$19,$20,$21::date)
 		ON CONFLICT (watch_id, remote_key) DO UPDATE SET junk=EXCLUDED.junk, note=EXCLUDED.note
 			WHERE mail_review.status='waiting'
 		RETURNING id`,
 		m.ID, watchKey(f), clip(strings.TrimSpace(an.MessageID), 500), clip(subject, 300), clip(fallback(p.Reporter, an.From), 500), received,
 		raw, text, truncated, junk, clip(note, 500), p.Kind, clip(p.Target, 500), clip(p.Title, 200), p.ReqType, due,
-		nullID(suggestID), clip(suggestWhy, 300)).Scan(&id)
+		nullID(suggestID), clip(suggestWhy, 300), strings.ToLower(clip(p.SenderAddr, 300)), round, replyBy).Scan(&id)
 	if err != nil {
 		// Already reviewed: find it rather than queue it twice.
 		a.db().QueryRowContext(ctx, `SELECT id FROM mail_review WHERE watch_id=$1 AND remote_key=$2`, m.ID, watchKey(f)).Scan(&id)
 		if id == 0 {
 			a.log.Printf("mail review: queueing %s: %v", watchKey(f), err)
 		}
+		return id
+	}
+	if !junk {
+		a.reviewPrecheckLater(id, p.Kind, p.Target)
 	}
 	return id
 }
@@ -316,6 +356,18 @@ type ReviewItem struct {
 	ClaimedBy   string
 	ClaimedAt   *time.Time
 	Truncated   bool
+	Precheck    *Precheck
+	ICANNRound  *int
+	ICANNBy     *time.Time
+	SenderAddr  string
+}
+
+// ICANNLabel names the notice's round, for ICANN Compliance emails.
+func (r ReviewItem) ICANNLabel() string {
+	if r.ICANNRound == nil {
+		return ""
+	}
+	return icannRoundName(*r.ICANNRound)
 }
 
 func (r ReviewItem) ReqName() string { return requestTypeNames[r.ReqType] }
@@ -323,7 +375,8 @@ func (r ReviewItem) ReqName() string { return requestTypeNames[r.ReqType] }
 const reviewCols = `r.id, COALESCE(r.watch_id,0), COALESCE(w.name,''), COALESCE(w.folder_path,''), r.remote_key, r.subject, r.sender, r.received_at, r.created_at,
 	r.junk, r.note, r.kind, r.target, r.title, r.request_type, r.due_on, COALESCE(r.suggest_case_id,0), COALESCE(sc.ref,''), COALESCE(sc.title,''), r.suggest_why,
 	r.status, COALESCE(hc.ref,''), r.dismiss_reason, COALESCE(NULLIF(hu.name,''), hu.email, ''), r.handled_at,
-	COALESCE(r.claimed_by,0), COALESCE(NULLIF(cu.name,''), cu.email, ''), r.claimed_at, r.truncated`
+	COALESCE(r.claimed_by,0), COALESCE(NULLIF(cu.name,''), cu.email, ''), r.claimed_at, r.truncated,
+	r.precheck, r.icann_round, r.icann_reply_by, r.sender_addr`
 
 const reviewFrom = ` FROM mail_review r
 	LEFT JOIN mail_watches w ON w.id=r.watch_id
@@ -342,12 +395,25 @@ func (a *App) reviewItems(ctx context.Context, where string, args ...any) []Revi
 	var out []ReviewItem
 	for rows.Next() {
 		var it ReviewItem
+		var pc []byte
+		var round sql.NullInt64
 		if err := rows.Scan(&it.ID, &it.WatchID, &it.WatchName, &it.Folder, &it.RemoteKey, &it.Subject, &it.Sender, &it.Received, &it.Queued,
 			&it.Junk, &it.Note, &it.Kind, &it.Target, &it.Title, &it.ReqType, &it.Due, &it.SuggestID, &it.SuggestRef, &it.SuggestText, &it.SuggestWhy,
 			&it.Status, &it.CaseRef, &it.Dismissed, &it.HandledBy, &it.HandledAt,
-			&it.ClaimedByID, &it.ClaimedBy, &it.ClaimedAt, &it.Truncated); err != nil {
+			&it.ClaimedByID, &it.ClaimedBy, &it.ClaimedAt, &it.Truncated,
+			&pc, &round, &it.ICANNBy, &it.SenderAddr); err != nil {
 			a.log.Printf("mail review scan: %v", err)
 			continue
+		}
+		if len(pc) > 0 {
+			it.Precheck = &Precheck{}
+			if json.Unmarshal(pc, it.Precheck) != nil {
+				it.Precheck = nil
+			}
+		}
+		if round.Valid {
+			n := int(round.Int64)
+			it.ICANNRound = &n
 		}
 		out = append(out, it)
 	}
