@@ -70,6 +70,10 @@ type writeupInput struct {
 	Target     string
 	ReportedAs string
 	Summary    string // the automatic summary
+	// KeepFields: a person checked the case before it was opened (Mail
+	// review), so their title, type and target stay; the write-up only adds.
+	Title      string
+	KeepFields bool
 }
 
 var requestTypes = map[string]string{"abuse_report": "Abuse report", "takedown_request": "Takedown request", "law_enforcement": "Law-enforcement request",
@@ -243,6 +247,9 @@ func (a *App) applyWriteup(ctx context.Context, in writeupInput, wu writeup, cfg
 	sb.WriteString("\n\n— Automatic details —\n")
 	sb.WriteString(in.Summary)
 
+	if in.KeepFields {
+		title, kind, target, reportedAs = in.Title, in.Kind, in.Target, in.ReportedAs
+	}
 	res, err := a.db().ExecContext(ctx, `UPDATE cases SET title=$2, summary=$3, kind=$4, target=$5, reported_as=$6, priority=$7, due_on=CASE WHEN $8::date IS NOT NULL AND (due_on IS NULL OR $8::date < due_on) THEN $8::date ELSE due_on END,
 		version=version+1, updated_at=now() WHERE id=$1 AND version=$9`,
 		in.CaseID, title, clip(sb.String(), 20000), kind, clip(target, 2000), clip(reportedAs, 500), priority, due, in.Version)

@@ -17,7 +17,7 @@
         <option value="standard"{{if eq $m.JunkFilter "standard"}} selected{{end}}>Standard: skip spam, newsletters and automatic replies</option>
         <option value="off"{{if eq $m.JunkFilter "off"}} selected{{end}}>Off: open a case for every new message</option>
       </select>
-      <div class="hint">Replies to existing cases are always added. Skipped mail is listed on the watch with <b>Open a case anyway</b>.</div></div>
+      <div class="hint">New reports wait in Mail review; replies to existing cases are always added. Junk goes to the Junk tab of Mail review.</div></div>
     <div><label for="wi">Never open cases from</label>
       <textarea id="wi" name="ignore" rows="3" placeholder="news@vendor.example&#10;@marketing-tool.example">{{$m.IgnoreSenders}}</textarea>
       <div class="hint">One address or @domain per line.</div></div>

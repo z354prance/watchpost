@@ -644,3 +644,10 @@ form.inl { display: inline; margin-left: 8px; }
 .compare-col h2 { margin-bottom: 6px; }
 .compare-img { display: block; margin-top: 10px; max-height: 80vh; overflow-y: auto; border: 1px solid var(--line, #ddd); border-radius: 6px; }
 .compare-img img { display: block; width: 100%; height: auto; }
+
+/* Mail review */
+.mailbody { white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 14px; line-height: 1.5; background: var(--soft); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 12px 14px; max-height: 70vh; overflow-y: auto; margin: 0; }
+.mailbody.quoted { color: var(--ink-2); font-size: 13px; }
+.mail-images { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.mail-images img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 6px; }
+.tabs .count { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--brand-soft); color: var(--brand-ink); font-size: 12px; text-align: center; }

@@ -1,0 +1,49 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}
+<div class="head"><div class="grow"><h1>Mail review</h1>
+  <div class="sub">New reports from <a href="/mail-watches">watched folders</a> wait here instead of opening cases on their own. Open one to read it, then create a case from it, add it to a case, or dismiss it. Replies to a case join that case automatically.</div></div></div>
+<nav class="tabs" aria-label="Mail review">
+  <a href="/mail-review" class="{{if eq $d.Tab "waiting"}}on{{end}}">To review{{if $d.Waiting}} <span class="count">{{$d.Waiting}}</span>{{end}}</a>
+  <a href="/mail-review?tab=junk" class="{{if eq $d.Tab "junk"}}on{{end}}">Junk{{if $d.Junk}} <span class="count">{{$d.Junk}}</span>{{end}}</a>
+  <a href="/mail-review?tab=handled" class="{{if eq $d.Tab "handled"}}on{{end}}">Handled</a>
+</nav>
+{{if ne $d.Tab "handled"}}
+<form id="bulk" method="post" action="/mail-review/bulk" class="bulkbar" data-bulk data-bulk-noun="email">{{template "csrf" $u}}<input type="hidden" name="tab" value="{{$d.Tab}}">
+  <span class="small"><b data-bulk-count>0</b> selected</span>
+  <select name="action" aria-label="Action" data-bulk-action>
+    <option value="">Choose an action…</option>
+    <option value="add">Add to a case…</option>
+    <option value="dismiss">Dismiss…</option>
+    <option value="claim">Claim</option>
+    {{if eq $d.Tab "junk"}}<option value="notjunk">Not junk: move to the review list</option>{{else}}<option value="junk">Move to Junk</option>{{end}}
+  </select>
+  <input type="text" name="into" placeholder="Case ID, e.g. WP-1234" aria-label="Case ID" data-for="add">
+  <select name="reason" aria-label="Why" data-for="dismiss">{{range $d.Reasons}}{{if ne . "Other"}}<option>{{.}}</option>{{end}}{{end}}</select>
+  <button class="btn sm primary">Apply</button>
+</form>
+{{end}}
+<section class="card flush">
+  <table>
+    <thead><tr>{{if ne $d.Tab "handled"}}<th class="sel"><input type="checkbox" aria-label="Select all" data-bulk-all></th>{{end}}<th>Email</th><th class="hide-sm">Suggested</th><th class="hide-sm">{{if eq $d.Tab "handled"}}Outcome{{else}}Received{{end}}</th></tr></thead>
+    <tbody>
+    {{range $d.Items}}
+    <tr>
+      {{if ne $d.Tab "handled"}}<td class="sel"><input type="checkbox" name="ids" value="{{.ID}}" form="bulk" aria-label="Select {{.Subject}}"></td>{{end}}
+      <td><a href="/mail-review/{{.ID}}"><b>{{short .Subject 110}}</b></a>
+        <div class="small muted break">{{short .Sender 90}}</div>
+        {{if .ClaimedBy}}<div class="tiny"><span class="tag">{{.ClaimedBy}} is looking at this</span></div>{{end}}
+        {{if .Junk}}{{with .Note}}<div class="tiny">Junk: {{short . 140}}</div>{{end}}{{end}}</td>
+      <td class="hide-sm small">{{if .Target}}<span class="mono">{{short .Target 60}}</span>{{else}}<span class="muted">no target found</span>{{end}}
+        <div class="tiny">{{.ReqName}}{{with .Due}} · due {{date .}}{{end}}</div>
+        {{if .SuggestRef}}<div class="tiny">Related: <a href="/cases/{{.SuggestRef}}">{{.SuggestRef}}</a> · {{short .SuggestWhy 90}}</div>{{end}}</td>
+      <td class="hide-sm small">{{if eq $d.Tab "handled"}}
+          {{if eq .Status "created"}}Opened {{if .CaseRef}}<a href="/cases/{{.CaseRef}}">{{.CaseRef}}</a>{{end}}{{else if eq .Status "added"}}Added to {{if .CaseRef}}<a href="/cases/{{.CaseRef}}">{{.CaseRef}}</a>{{end}}{{else}}Dismissed: {{.Dismissed}}{{end}}
+          <div class="tiny">{{.HandledBy}}{{with .HandledAt}} · <time datetime="{{iso .}}">{{time .}}</time>{{end}}</div>
+        {{else}}{{with .Received}}<time datetime="{{iso .}}">{{time .}}</time>{{else}}<time datetime="{{iso .Queued}}">{{time .Queued}}</time>{{end}}
+          <div class="tiny">{{.WatchName}}</div>{{end}}</td>
+    </tr>
+    {{else}}<tr><td colspan="4" class="empty">{{if eq $d.Tab "waiting"}}Nothing waiting. New reports from watched folders appear here.{{else if eq $d.Tab "junk"}}No junk waiting.{{else}}Nothing handled yet.{{end}}</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}

@@ -31,6 +31,7 @@ type NavCounts struct {
 	Escalations int
 	Overdue     int
 	Reviews     int
+	MailReview  int
 }
 
 func (a *App) render(w http.ResponseWriter, r *http.Request, u *User, name, title string, data map[string]any) {
@@ -88,6 +89,7 @@ func (a *App) navCounts(ctx context.Context, u *User) NavCounts {
 			AND f.due_on <= $3 AND COALESCE(f.assignee_id, c.assignee_id)=$1),
 		(SELECT count(*) FROM decision_reviews WHERE status='requested' AND reviewer_id=$1)`,
 		u.ID, u.IsAdmin(), a.today()).Scan(&n.Mentions, &n.Escalations, &n.Overdue, &n.Reviews)
+	n.MailReview = a.reviewWaiting(ctx)
 	return n
 }
 
