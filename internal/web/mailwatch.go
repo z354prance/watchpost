@@ -893,6 +893,7 @@ var caseRefInSubject = regexp.MustCompile(`(?i)\bWP-\d{3,9}\b`)
 //  4. it's a reply ("Re:" or In-Reply-To) with the same subject, once
 //     Re:/Fwd:/[EXTERNAL] are removed, as an email on a case in the last 90
 //     days that the same outside person was on.
+//
 // threadCase finds the case an email belongs to. sure is true for replies
 // (the same conversation, the case's reference in the subject, a reply with
 // the same people): those join their case on their own. A resend by the same
