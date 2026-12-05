@@ -253,11 +253,10 @@ func (a *App) createCaseFromPlan(ctx context.Context, m *MailWatch, p emailPlan,
 		}
 	}
 	a.event(ctx, id, by, "created", fmt.Sprintf("%s from %s, after review · %s", what, p.Where, clip(p.Subject, 120)))
-	if m.ChecklistID > 0 {
-		for _, t := range a.checklistTemplates(ctx, true) {
-			if t.ID == m.ChecklistID {
-				a.addChecklist(ctx, id, 0, t.Name, t.Steps)
-			}
+	// The watch's own checklist, and those for this kind of request.
+	for _, t := range a.checklistTemplates(ctx, true) {
+		if t.ID == m.ChecklistID || t.ForType(p.ReqType) {
+			a.addChecklist(ctx, id, 0, t.Name, t.Steps)
 		}
 	}
 	// The same lookups a hand-made case runs: DNS, RDAP and Where to report.

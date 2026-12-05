@@ -745,3 +745,15 @@ details.hed > summary { padding: 0; display: inline-flex; font-weight: 600; }
 details.hed > summary::before { content: none; }
 details.morebox > summary { flex-wrap: wrap; }
 details.morebox > summary > span { flex: 1 1 200px; }
+
+/* Case list: row actions on hover or keyboard focus */
+.rowacts { white-space: nowrap; text-align: right; width: 1%; }
+.rowacts > * { display: inline-block; vertical-align: middle; margin: 0 0 0 4px; visibility: hidden; }
+tr[data-row]:hover .rowacts > *, tr[data-row].kfocus .rowacts > *, tr[data-row]:focus-within .rowacts > * { visibility: visible; }
+tr[data-row].kfocus { background: var(--brand-soft); box-shadow: inset 3px 0 0 var(--brand); }
+details.rowpop, details.rowpop[open] { border: 0; padding: 0; background: none; position: relative; }
+details.rowpop > summary { padding: 4px 10px; display: inline-flex; font-weight: 600; }
+details.rowpop > summary::before { content: none; }
+details.rowpop .hed-pop { left: auto; right: 0; text-align: left; white-space: normal; min-width: 240px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+@media (hover: none) { .rowacts > * { visibility: visible; } }

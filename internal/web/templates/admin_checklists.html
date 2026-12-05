@@ -6,7 +6,7 @@
     <h2>Checklist templates <a class="right btn sm" href="/admin/checklists?edit=new">New checklist</a></h2>
     <ul class="list">
       {{range $d.Templates}}
-      <li><div class="item-head"><b>{{.Name}}</b>{{if not .Active}}<span class="chip closed">Hidden</span>{{end}}<span class="tiny">{{len .Steps}} steps</span><a class="right small" href="/admin/checklists?edit={{.ID}}">Edit</a></div>
+      <li><div class="item-head"><b>{{.Name}}</b>{{if not .Active}}<span class="chip closed">Hidden</span>{{end}}<span class="tiny">{{len .Steps}} steps{{if .Types}} · added to {{range $i, $k := .Types}}{{if $i}}, {{end}}{{index $d.ReqNames $k}}{{end}}{{end}}</span><a class="right small" href="/admin/checklists?edit={{.ID}}">Edit</a></div>
         <ol class="small muted steps-preview">{{range .Steps}}<li>{{.Text}}{{if .Response}} <span class="tag">response</span>{{end}}</li>{{end}}</ol></li>
       {{else}}<li class="empty">No checklist templates yet.</li>{{end}}
     </ul>
@@ -20,6 +20,9 @@
       <div class="field"><label for="steps">Steps</label><textarea id="steps" name="steps" class="tall" required>{{.StepsText}}</textarea>
         <div class="hint">One step per line. Start a line with <code>?</code> if the step needs a written response before it can be ticked off.</div></div>
       <label class="check"><input type="checkbox" name="active"{{if .Active}} checked{{end}}> Offer this checklist on cases</label>
+      {{$t := .}}<fieldset class="mt12"><legend class="small"><b>Add it automatically to cases opened from</b></legend>
+        {{range $d.ReqTypes}}<label class="check small"><input type="checkbox" name="types" value="{{.}}"{{if $t.ForType .}} checked{{end}}> {{index $d.ReqNames .}}</label>{{end}}
+        <div class="hint">When someone creates a case from Mail review and its request type is ticked here, this checklist is added to it.</div></fieldset>
       <button class="btn primary mt12">Save</button>
     </form>
     {{end}}

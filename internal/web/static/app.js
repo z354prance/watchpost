@@ -307,3 +307,88 @@
     eds.forEach(function (d) { if (d.open && !d.contains(e.target)) d.open = false; });
   });
 })();
+
+// Case list keys: J/K move, X tick, Enter or O open, A assign to me,
+// S snooze, C close. Ignored while typing.
+(function () {
+  var rows = Array.prototype.slice.call(document.querySelectorAll("tr[data-row]"));
+  if (!rows.length) return;
+  var i = -1;
+  function focus(n) {
+    if (n < 0 || n >= rows.length) return;
+    if (i >= 0) rows[i].classList.remove("kfocus");
+    i = n;
+    rows[i].classList.add("kfocus");
+    rows[i].scrollIntoView({ block: "nearest" });
+  }
+  document.addEventListener("keydown", function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var t = e.target;
+    if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+    var k = e.key.toLowerCase();
+    if (k === "j") { focus(i + 1); e.preventDefault(); return; }
+    if (k === "k") { focus(i < 0 ? 0 : i - 1); e.preventDefault(); return; }
+    if (i < 0) return;
+    var row = rows[i];
+    if (k === "x") { var cb = row.querySelector('input[type=checkbox]'); if (cb) { cb.click(); } e.preventDefault(); }
+    else if (k === "enter" || k === "o") { location.href = row.dataset.href; }
+    else if (k === "a") { var b = row.querySelector('[data-act="a"]'); if (b) b.click(); }
+    else if (k === "s" || k === "c") {
+      var d = row.querySelector('details[data-act="' + k + '"]');
+      if (d) { d.open = true; var f = d.querySelector("button, input, select"); if (f) f.focus(); e.preventDefault(); }
+    }
+  });
+})();
+
+// Desktop alerts: while a Watchpost tab is open, ask once a minute what's
+// new and let the browser show it as a desktop notification. The tab title
+// shows how many emails wait in Mail review.
+(function () {
+  var body = document.body;
+  var baseTitle = document.title;
+  function setTitle(n) { document.title = (n > 0 ? "(" + n + ") " : "") + baseTitle; }
+  if (body.dataset.waiting) setTitle(parseInt(body.dataset.waiting, 10) || 0);
+
+  var status = document.querySelector("[data-alert-status]");
+  function say(msg) { if (status) status.textContent = msg; }
+  function canNotify() { return "Notification" in window; }
+  function ask(then) {
+    if (!canNotify()) { say("This browser can't show desktop notifications."); return; }
+    if (Notification.permission === "granted") { then && then(); return; }
+    if (Notification.permission === "denied") { say("Notifications are blocked for this site; allow them in the browser's site settings."); return; }
+    Notification.requestPermission().then(function (p) { if (p === "granted") { then && then(); } else { say("Notifications weren't allowed."); } });
+  }
+  function show(it) {
+    try {
+      var n = new Notification(it.title, { body: it.body, tag: it.tag, icon: "/static/logo.svg" });
+      n.onclick = function () { window.focus(); location.href = it.url; n.close(); };
+    } catch (e) {}
+  }
+  var toggle = document.querySelector("[data-alert-toggle]");
+  if (toggle) toggle.addEventListener("change", function () { if (toggle.checked) ask(function () { say("Notifications are allowed in this browser."); }); });
+  var test = document.querySelector("[data-alert-test]");
+  if (test) test.addEventListener("click", function () {
+    ask(function () { show({ title: "Watchpost test alert", body: "Alerts work in this browser.", tag: "wp-test", url: "/account#alerts" }); say("Sent. If nothing appeared, check your desktop's notification settings."); });
+  });
+
+  if (!body.hasAttribute("data-alerts")) return;
+  var since = parseInt(body.dataset.alertSince, 10) || 0;
+  var key = "wp-alert-since";
+  try { var stored = parseInt(localStorage.getItem(key), 10); if (stored > since) since = stored; } catch (e) {}
+  var t = Math.floor(Date.now() / 1000);
+  function poll() {
+    fetch("/alerts/poll?since=" + since + "&t=" + t, { credentials: "same-origin", headers: { "Accept": "application/json" } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d) return;
+        setTitle(d.waiting);
+        // Another open tab may already have shown these.
+        try { var s = parseInt(localStorage.getItem(key), 10); if (s >= d.since && s > since) { since = s; t = d.t; return; } } catch (e) {}
+        since = d.since; t = d.t;
+        try { localStorage.setItem(key, String(since)); } catch (e) {}
+        if (canNotify() && Notification.permission === "granted") (d.items || []).forEach(show);
+      })
+      .catch(function () {});
+  }
+  setInterval(poll, 60000);
+})();

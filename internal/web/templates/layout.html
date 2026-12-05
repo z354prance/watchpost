@@ -10,7 +10,7 @@
 <link rel="stylesheet" href="/static/app.css?v={{.Version}}">
 <script src="/static/app.js?v={{.Version}}" defer></script>
 </head>
-<body>
+<body{{if .Alerts}} data-alerts data-alert-since="{{.AlertID}}"{{end}}{{with .Counts}} data-waiting="{{.MailReview}}"{{end}}>
 {{if .User}}
 <header class="topbar">
   <div class="wrap">

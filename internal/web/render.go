@@ -24,6 +24,8 @@ type Page struct {
 	Counts   NavCounts
 	Path     string // current page, for the theme switch to return to
 	Hydra    *HydraAlert
+	Alerts   bool  // desktop alerts on for this person
+	AlertID  int64 // check for Mail review items after this one
 }
 
 type NavCounts struct {
@@ -60,6 +62,9 @@ func (a *App) renderCode(w http.ResponseWriter, r *http.Request, u *User, code i
 	if u != nil && r != nil {
 		p.Counts = a.navCounts(r.Context(), u)
 		p.Hydra = a.hydraAlertFor(u, p.Section)
+		if a.alertPrefs(r.Context(), u.ID).On {
+			p.Alerts, p.AlertID = true, a.alertStart(r.Context())
+		}
 		if r.Method == http.MethodGet {
 			p.Path = r.URL.RequestURI()
 		}

@@ -56,6 +56,22 @@
         <button class="btn primary">Check and save key</button></form>
     </section>
     {{end}}
+    <section class="card" id="alerts">{{$ap := $d.AlertPrefs}}
+      <h2>Desktop alerts</h2>
+      <p class="small muted">While Watchpost is open in a tab, new emails in Mail review can pop up as desktop notifications through your system's notification service (GNOME, KDE, Windows, macOS). Nothing is sent anywhere; the browser shows them itself. The tab title also shows how many emails are waiting.</p>
+      <form method="post" action="/account/alerts" class="mt10">{{template "csrf" $u}}
+        <label class="check"><input type="checkbox" name="on"{{if $ap.On}} checked{{end}} data-alert-toggle> Alert me while Watchpost is open</label>
+        <div class="small mt8"><b>For</b></div>
+        <label class="check small"><input type="checkbox" name="icann"{{if $ap.ICANN}} checked{{end}}> ICANN Compliance notices</label>
+        <label class="check small"><input type="checkbox" name="legal"{{if $ap.Legal}} checked{{end}}> Law-enforcement, legal and data requests</label>
+        <label class="check small"><input type="checkbox" name="trusted"{{if $ap.Trusted}} checked{{end}}> Trusted reporters</label>
+        <label class="check small"><input type="checkbox" name="all"{{if $ap.All}} checked{{end}}> Every new report</label>
+        <label class="check small"><input type="checkbox" name="assigned"{{if $ap.Assigned}} checked{{end}}> Cases someone assigns to me</label>
+        <div class="row-actions mt10"><button class="btn primary">Save</button><button type="button" class="btn" data-alert-test>Send a test alert</button></div>
+        <p class="tiny mt8" data-alert-status></p>
+        <p class="tiny muted">On Linux this needs a notification service, which GNOME, KDE, Cinnamon and Xfce include; with a bare window manager (i3, sway) run one such as dunst or mako. Do Not Disturb hides alerts.</p>
+      </form>
+    </section>
     <section class="card">
       <h2>Sessions</h2>
       <ul class="list small">{{range $d.Sessions}}<li class="item-head"><span>{{.UserAgent}}{{if .Current}} <span class="chip ok plain">This browser</span>{{end}}</span><span class="tiny right">active {{ago .LastSeen}} · signed in {{date .Created}}</span></li>{{end}}</ul>

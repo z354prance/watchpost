@@ -24,7 +24,7 @@
   <div class="mw-queues">
   {{if eq $d.View "overview"}}
     <section class="card mw-panel" id="needs-attention">
-      <div class="mw-panel-head"><div><h2>Do first</h2><div class="mw-panel-sub">Your cases and unassigned work · overdue, then due today, then urgent</div></div></div>
+      <div class="mw-panel-head"><div><h2>Do first</h2><div class="mw-panel-sub">Your cases and unassigned work · overdue, then due today, then urgent{{with $d.Snoozed}} · <a href="/cases?view=active&amp;snoozed=1">{{.}} snoozed</a>{{end}}</div></div></div>
       {{if $d.AttentionRows}}<div class="mw-rows">{{range $d.AttentionRows}}{{template "mwrow" (pair . $u)}}{{end}}</div>
       {{else}}<p class="mw-empty">Nothing overdue, due today or urgent.</p>{{end}}
       {{if $d.DueFollowups}}

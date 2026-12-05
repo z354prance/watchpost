@@ -76,6 +76,9 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 	if q.Get("view") == "mygroups" {
 		where = append(where, "c.status<>'closed'", "c.group_id IN (SELECT group_id FROM group_members WHERE user_id="+arg(u.ID)+")")
 	}
+	if q.Get("snoozed") == "1" {
+		where = append(where, "c.snoozed_until > "+arg(a.today())+"::date")
+	}
 	if k := formID(q.Get("campaign")); k > 0 {
 		where = append(where, "c.id IN (SELECT case_id FROM campaign_cases WHERE campaign_id="+arg(k)+")")
 	}
@@ -123,7 +126,16 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 		a.fail(w, err)
 		return
 	}
-	a.render(w, r, u, "cases", "Cases", map[string]any{"Section": "cases", "Cases": cases, "View": view, "Q": q,
+	var ids []int64
+	for _, c := range cases {
+		ids = append(ids, c.ID)
+	}
+	facts := a.caseFactsFor(r.Context(), ids)
+	nexts := map[int64]string{}
+	for _, c := range cases {
+		nexts[c.ID] = nextStep(c, facts[c.ID], a.today())
+	}
+	a.render(w, r, u, "cases", "Cases", map[string]any{"Section": "cases", "Cases": cases, "View": view, "Q": q, "Next": nexts, "Today": a.today(), "Return": r.URL.RequestURI(),
 		"Kinds": kinds, "Statuses": statuses, "Priorities": priorities, "Views": a.caseViews(r.Context(), u), "Groups": a.groups(r.Context()),
 		"RawQuery": r.URL.RawQuery, "FilterNote": filterNote, "People": peopleOrNil(a, r), "Outcomes": outcomes,
 		"InboxKinds": a.inboxKindsInUse(r.Context()), "InboxKind": q.Get("inboxkind")})
@@ -824,7 +836,7 @@ func (a *App) caseClose(w http.ResponseWriter, r *http.Request, u *User) {
 	a.event(ctx, c.ID, u.ID, "closed", outcome)
 	a.sorterTeach(ctx, "", c.ID, "report", "closed", true)
 	flash(w, c.Ref+" closed: "+outcome+".")
-	http.Redirect(w, r, caseURL(c, "decisions"), http.StatusSeeOther)
+	back(w, r, caseURL(c, "decisions"))
 }
 
 func (a *App) caseReopen(w http.ResponseWriter, r *http.Request, u *User) {

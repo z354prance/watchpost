@@ -320,3 +320,35 @@ func (a *App) caseSet(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	back(w, r, caseURL(c, ""))
 }
+
+// caseSnooze hides a case from My work until a date.
+func (a *App) caseSnooze(w http.ResponseWriter, r *http.Request, u *User) {
+	c := a.caseFor(w, r, u)
+	if c == nil {
+		return
+	}
+	ctx := r.Context()
+	now := time.Now().In(a.tz)
+	until := ""
+	switch v := r.FormValue("until"); v {
+	case "tomorrow":
+		until = addWorkingDays(now, 1).Format("2006-01-02")
+	case "week":
+		until = now.AddDate(0, 0, 7).Format("2006-01-02")
+	case "", "off":
+	default:
+		if d, err := time.Parse("2006-01-02", v); err == nil && d.After(now) {
+			until = v
+		}
+	}
+	if until == "" {
+		a.db().ExecContext(ctx, `UPDATE cases SET snoozed_until=NULL WHERE id=$1`, c.ID)
+		a.event(ctx, c.ID, u.ID, "snooze", "ended")
+		flash(w, c.Ref+" is back on My work.")
+	} else {
+		a.db().ExecContext(ctx, `UPDATE cases SET snoozed_until=$2::date WHERE id=$1`, c.ID, until)
+		a.event(ctx, c.ID, u.ID, "snooze", "until "+until)
+		flash(w, c.Ref+" snoozed until "+until+".")
+	}
+	back(w, r, caseURL(c, ""))
+}

@@ -1,7 +1,7 @@
 {{define "content"}}
-{{$d := .Data}}{{$q := $d.Q}}
+{{$d := .Data}}{{$q := $d.Q}}{{$u := .User}}
 <div class="head">
-  <div class="grow"><h1>Cases</h1><div class="sub">{{len $d.Cases}} shown{{if eq (len $d.Cases) 300}} (first 300, narrow the filters){{end}}</div></div>
+  <div class="grow"><h1>Cases</h1><div class="sub">{{len $d.Cases}} shown{{if eq (len $d.Cases) 300}} (first 300, narrow the filters){{end}} · hover a row for quick actions · <span class="kbd">J</span>/<span class="kbd">K</span> move · <span class="kbd">X</span> tick · <span class="kbd">Enter</span> open · <span class="kbd">A</span> assign to me · <span class="kbd">S</span> snooze · <span class="kbd">C</span> close</div></div>
   <a class="btn primary" href="/cases/new">New case</a>
 </div>
 <div class="pills">
@@ -54,10 +54,10 @@
 <section class="card flush">
   {{if $d.Cases}}
   <table>
-    <thead><tr><th class="sel"><input type="checkbox" aria-label="Select all" data-bulk-all></th><th>Case</th><th class="hide-sm">Target</th><th>Status</th><th class="hide-sm">Priority</th><th class="hide-sm">Owner</th><th class="hide-sm">Due</th><th class="hide-sm">Updated</th></tr></thead>
+    <thead><tr><th class="sel"><input type="checkbox" aria-label="Select all" data-bulk-all></th><th>Case</th><th class="hide-sm">Target</th><th>Status</th><th class="hide-sm">Priority</th><th class="hide-sm">Owner</th><th class="hide-sm">Due</th><th class="hide-sm">Next step</th><th class="rowacts-h"><span class="sr">Actions</span></th></tr></thead>
     <tbody>
     {{range $d.Cases}}
-    <tr class="click">
+    <tr class="click" data-row data-href="/cases/{{.Ref}}">
       <td class="sel"><input type="checkbox" name="ids" value="{{.ID}}" form="bulk" aria-label="Select {{.Ref}}"></td>
       <td><a class="case-title" href="/cases/{{.Ref}}">{{.Title}}</a><div class="ref">{{.Ref}} · <span class="kind">{{.Kind}}</span>{{range .Tags}} <span class="tag">{{.}}</span>{{end}}</div></td>
       <td class="hide-sm break mono">{{short .Target 48}}</td>
@@ -65,7 +65,22 @@
       <td class="hide-sm"><span class="chip {{.Priority}}">{{title .Priority}}</span></td>
       <td class="hide-sm">{{if .Assignee}}{{.Assignee}}{{else}}<span class="empty">Unassigned</span>{{end}}</td>
       <td class="hide-sm nowrap">{{if .DueOn}}{{if overdue .DueOn}}<span class="chip bad plain">{{.DueOn}}</span>{{else}}{{.DueOn}}{{end}}{{else}}<span class="empty">—</span>{{end}}</td>
-      <td class="hide-sm nowrap muted"><time datetime="{{iso .UpdatedAt}}">{{ago .UpdatedAt}}</time></td>
+      <td class="hide-sm small">{{index $d.Next .ID}}{{if gt .SnoozedUntil $d.Today}}<div class="tiny muted">snoozed until {{.SnoozedUntil}}</div>{{end}}</td>
+      <td class="rowacts">
+        {{if ne .Status "closed"}}
+        {{if ne .AssigneeID $u.ID}}<form method="post" action="/cases/{{.Ref}}/claim">{{template "csrf" $u}}<input type="hidden" name="return" value="{{$d.Return}}"><button class="btn sm" data-act="a">Assign to me</button></form>{{end}}
+        <details class="rowpop" data-act="s"><summary class="btn sm">Snooze ▾</summary>
+          <form method="post" action="/cases/{{.Ref}}/snooze" class="hed-pop">{{template "csrf" $u}}<input type="hidden" name="return" value="{{$d.Return}}">
+            <button class="linkbtn" name="until" value="tomorrow">Until the next working day</button><br><button class="linkbtn" name="until" value="week">For a week</button>
+            <div class="inline mt8"><input type="date" name="until" aria-label="Snooze until"><button class="btn sm">Snooze</button></div>
+            {{if gt .SnoozedUntil $d.Today}}<button class="linkbtn mt8" name="until" value="off">End the snooze</button>{{end}}</form></details>
+        <details class="rowpop" data-act="c"><summary class="btn sm">Close ▾</summary>
+          <form method="post" action="/cases/{{.Ref}}/close" class="hed-pop">{{template "csrf" $u}}<input type="hidden" name="return" value="{{$d.Return}}">
+            <select name="outcome" aria-label="Outcome">{{range $d.Outcomes}}<option>{{.}}</option>{{end}}</select>
+            <input name="reason" class="mt8" placeholder="Why (optional, recorded as a decision)" aria-label="Reason">
+            <button class="btn sm primary mt8">Close {{.Ref}}</button></form></details>
+        {{end}}
+      </td>
     </tr>
     {{end}}
     </tbody>

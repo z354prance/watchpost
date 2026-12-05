@@ -66,7 +66,7 @@ func (a *App) accountPage(w http.ResponseWriter, r *http.Request, u *User) {
 		gr.Close()
 	}
 	settings := a.aiSettings(ctx)
-	a.render(w, r, u, "account", "Your account", map[string]any{"Section": "account", "Mail": a.mailSettings(ctx), "MailKey": a.mailKeyInfo(ctx, u.ID), "Info": a.accountInfo(ctx, u.ID), "Sessions": sessions,
+	a.render(w, r, u, "account", "Your account", map[string]any{"Section": "account", "AlertPrefs": a.alertPrefs(ctx, u.ID), "Mail": a.mailSettings(ctx), "MailKey": a.mailKeyInfo(ctx, u.ID), "Info": a.accountInfo(ctx, u.ID), "Sessions": sessions,
 		"Groups": groups, "AIProviders": aiProviders, "CanEncrypt": len(a.aiKeyKey()) > 0, "Company": settings, "CompanyKey": a.companyAIKey() != ""})
 }
 

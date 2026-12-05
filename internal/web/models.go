@@ -34,6 +34,7 @@ type Case struct {
 	// Where a case from a watched inbox came in, and its default letterhead.
 	InboxAddress string
 	ReportedAs   string // the target as the report wrote it, when it differs
+	SnoozedUntil string // hidden from My work until this date
 	InboxKind    string
 	LetterheadID int64
 }
@@ -46,7 +47,7 @@ const caseCols = `c.id, c.ref, c.kind, c.title, c.target, c.summary, c.reporter,
 	COALESCE(c.assignee_id,0), COALESCE(NULLIF(au.name,''), au.email, ''), COALESCE(NULLIF(cu.name,''), cu.email, ''),
 	COALESCE(c.due_on::text,''), c.outcome, c.closed_at, c.version, c.created_at, c.updated_at,
 	COALESCE((SELECT array_to_string(array_agg(tag ORDER BY tag), ',') FROM case_tags t WHERE t.case_id=c.id), ''),
-	c.inbox_address, c.inbox_kind, COALESCE(c.letterhead_id,0), c.reported_as`
+	c.inbox_address, c.inbox_kind, COALESCE(c.letterhead_id,0), c.reported_as, COALESCE(c.snoozed_until::text,'')`
 
 const caseFrom = ` FROM cases c LEFT JOIN users au ON au.id=c.assignee_id LEFT JOIN users cu ON cu.id=c.created_by `
 
@@ -56,7 +57,7 @@ func scanCase(sc interface{ Scan(...any) error }) (*Case, error) {
 	var closed sql.NullTime
 	err := sc.Scan(&c.ID, &c.Ref, &c.Kind, &c.Title, &c.Target, &c.Summary, &c.Reporter, &c.Status, &c.Priority,
 		&c.AssigneeID, &c.Assignee, &c.CreatedBy, &c.DueOn, &c.Outcome, &closed, &c.Version, &c.CreatedAt, &c.UpdatedAt, &tags,
-		&c.InboxAddress, &c.InboxKind, &c.LetterheadID, &c.ReportedAs)
+		&c.InboxAddress, &c.InboxKind, &c.LetterheadID, &c.ReportedAs, &c.SnoozedUntil)
 	if err != nil {
 		return nil, err
 	}

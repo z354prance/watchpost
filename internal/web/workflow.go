@@ -247,9 +247,14 @@ func (a *App) myWork(w http.ResponseWriter, r *http.Request, u *User) {
 		rows.Close()
 	}
 	facts := a.caseFactsFor(ctx, ids)
+	snoozed := 0
 	toRows := func(cs []*Case) []HomeRow {
 		out := make([]HomeRow, 0, len(cs))
 		for _, c := range cs {
+			if c.SnoozedUntil > today {
+				snoozed++
+				continue // snoozed: back on My work on its date
+			}
 			hr := HomeRow{Case: *c, Claim: c.AssigneeID == 0, Next: nextStep(c, facts[c.ID], today)}
 			if t, ok := sent[c.ID]; ok {
 				hr.LastSent = &t
@@ -262,6 +267,8 @@ func (a *App) myWork(w http.ResponseWriter, r *http.Request, u *User) {
 	data["WaitingRows"] = toRows(waiting)
 	data["MyRows"] = toRows(myCases)
 	data["UnassignedRows"] = toRows(unassigned)
+	a.db().QueryRowContext(ctx, `SELECT count(*) FROM cases WHERE status<>'closed' AND snoozed_until > $2 AND (assignee_id=$1 OR assignee_id IS NULL)`, u.ID, today).Scan(&snoozed)
+	data["Snoozed"] = snoozed
 	var agenda struct{ Overdue, Today, Upcoming int }
 	for _, f := range data["DueFollowups"].([]Followup) {
 		switch {
@@ -294,7 +301,7 @@ func (a *App) myWork(w http.ResponseWriter, r *http.Request, u *User) {
 	data["Stats"] = stats
 	// The day's picture: counts, what appears taken down, the team's load.
 	var top struct{ Overdue, Today, ICANN int }
-	a.db().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE due_on < $2), count(*) FILTER (WHERE due_on = $2),
+	a.db().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE due_on < $2 AND (snoozed_until IS NULL OR snoozed_until <= $2)), count(*) FILTER (WHERE due_on = $2 AND (snoozed_until IS NULL OR snoozed_until <= $2)),
 		count(*) FILTER (WHERE EXISTS (SELECT 1 FROM case_tags t WHERE t.case_id=c.id AND t.tag='icann-notice'))
 		FROM cases c WHERE status<>'closed' AND (assignee_id=$1 OR assignee_id IS NULL)`, u.ID, today).Scan(&top.Overdue, &top.Today, &top.ICANN)
 	data["Top"] = top

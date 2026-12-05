@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"github.com/lib/pq"
 	"net/http"
 	"strings"
 	"time"
@@ -22,6 +23,17 @@ type ChecklistTemplate struct {
 	Active    bool
 	UpdatedAt time.Time
 	By        string
+	Types     []string // request types it's attached to automatically
+}
+
+// ForType says whether the template goes on cases of this request type.
+func (t ChecklistTemplate) ForType(k string) bool {
+	for _, x := range t.Types {
+		if x == k {
+			return true
+		}
+	}
+	return false
 }
 
 // StepsText is the editable one-step-per-line form; "?" marks a step that
@@ -77,7 +89,7 @@ type ChecklistItem struct {
 }
 
 func (a *App) checklistTemplates(ctx context.Context, activeOnly bool) []ChecklistTemplate {
-	q := `SELECT t.id, t.name, t.steps, t.active, t.updated_at, COALESCE(` + who("u") + `,'Starter template') FROM checklist_templates t LEFT JOIN users u ON u.id=t.updated_by`
+	q := `SELECT t.id, t.name, t.steps, t.active, t.updated_at, COALESCE(` + who("u") + `,'Starter template'), t.request_types FROM checklist_templates t LEFT JOIN users u ON u.id=t.updated_by`
 	if activeOnly {
 		q += ` WHERE t.active`
 	}
@@ -90,7 +102,9 @@ func (a *App) checklistTemplates(ctx context.Context, activeOnly bool) []Checkli
 	for rows.Next() {
 		var t ChecklistTemplate
 		var steps []byte
-		rows.Scan(&t.ID, &t.Name, &steps, &t.Active, &t.UpdatedAt, &t.By)
+		var types pq.StringArray
+		rows.Scan(&t.ID, &t.Name, &steps, &t.Active, &t.UpdatedAt, &t.By, &types)
+		t.Types = types
 		json.Unmarshal(steps, &t.Steps)
 		out = append(out, t)
 	}
@@ -224,7 +238,7 @@ func (a *App) checklistToggle(w http.ResponseWriter, r *http.Request, u *User) {
 
 func (a *App) adminChecklists(w http.ResponseWriter, r *http.Request, u *User) {
 	ts := a.checklistTemplates(r.Context(), false)
-	data := map[string]any{"Section": "admin", "Admin": "checklists", "Templates": ts}
+	data := map[string]any{"Section": "admin", "Admin": "checklists", "Templates": ts, "ReqTypes": requestTypeOrder, "ReqNames": requestTypeNames}
 	if e := r.URL.Query().Get("edit"); e == "new" {
 		data["Edit"] = ChecklistTemplate{Active: true}
 	} else if id := formID(e); id > 0 {
@@ -247,12 +261,18 @@ func (a *App) adminChecklistSave(w http.ResponseWriter, r *http.Request, u *User
 	}
 	js, _ := json.Marshal(steps)
 	active := r.FormValue("active") == "on"
+	var types []string
+	for _, k := range r.Form["types"] {
+		if oneOf(k, requestTypeOrder) {
+			types = append(types, k)
+		}
+	}
 	id := formID(r.FormValue("id"))
 	before := a.snapshotRow(r.Context(), `SELECT name, steps, active FROM checklist_templates WHERE id=$1`, id)
 	if id > 0 {
-		a.db().ExecContext(r.Context(), `UPDATE checklist_templates SET name=$1, steps=$2, active=$3, updated_by=$4, updated_at=now() WHERE id=$5`, name, js, active, u.ID, id)
+		a.db().ExecContext(r.Context(), `UPDATE checklist_templates SET name=$1, steps=$2, active=$3, updated_by=$4, updated_at=now(), request_types=$6 WHERE id=$5`, name, js, active, u.ID, id, pq.Array(types))
 	} else {
-		a.db().QueryRowContext(r.Context(), `INSERT INTO checklist_templates (name, steps, active, updated_by) VALUES ($1,$2,$3,$4) RETURNING id`, name, js, active, u.ID).Scan(&id)
+		a.db().QueryRowContext(r.Context(), `INSERT INTO checklist_templates (name, steps, active, updated_by, request_types) VALUES ($1,$2,$3,$4,$5) RETURNING id`, name, js, active, u.ID, pq.Array(types)).Scan(&id)
 	}
 	a.configChange(r.Context(), u, "Checklists", name, before, map[string]any{"name": name, "steps": steps, "active": active})
 	flash(w, "Checklist template saved. Checklists already on cases are not changed.")
