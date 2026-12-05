@@ -316,6 +316,8 @@ func (a *App) mailWatchForm(w http.ResponseWriter, r *http.Request, u *User) {
 			return
 		}
 		edit = m
+	} else if f := r.URL.Query().Get("folder"); f != "" {
+		edit.FolderID = clip(f, 200) // from Tools → Mailboxes
 	}
 	data["Edit"] = edit
 	client, account, err := a.mailClient(ctx, edit.OwnerID)

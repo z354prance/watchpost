@@ -31,4 +31,7 @@ Code conventions:
 - Request types (`triage.go`): in the email body only unmistakable law-enforcement phrases count, so a forwarded phish pretending to be the police doesn't become a one-day case. Due dates from rules, the email or the AI only ever move earlier.
 - Merging (`merge.go`) moves material, never deletes it; the duplicate keeps its history and is closed as Duplicate. Events, decisions, letters and exports stay where they were made.
 - Mail review (`mailreview.go`): watched folders never open cases on their own. Only certain replies (same conversation, the case's reference in the subject, a reply with the same people) join a case automatically; a resend by the same sender, same sender + same target, and internal chains are suggestions. `takeReview` stops two people acting on one email at once. Created cases keep the reviewer's title, type and target even when the AI write-up runs (`KeepFields`).
+- Pre-checks (`precheck.go`), takedown tracking and campaign signals use DNS and RDAP only; never the site. Generic providers (Cloudflare and similar nameservers and networks, privacy registrants) never count as a shared signal.
+- Sent detection (`sentdetect.go`) only searches and reads Sent folders. Only a close text match (`sentSure`) records a letter on its own; anything looser waits for a person.
+- Reporter replies (`reporterreply.go`) never include the case number; they sign as the case's letterhead company.
 - Run `go vet ./... && go test ./...` before pushing.

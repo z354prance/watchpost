@@ -305,6 +305,8 @@ func (a *App) myWork(w http.ResponseWriter, r *http.Request, u *User) {
 		FROM mail_review WHERE status='waiting' AND NOT junk`).Scan(&mailInfo.ICANN, &mailInfo.LE)
 	data["MailInfo"] = mailInfo
 	data["Team"], data["TeamUnassigned"] = a.teamToday(ctx)
+	data["Campaigns"] = a.campaigns(ctx, `WHERE k.closed_at IS NULL ORDER BY k.created_at DESC LIMIT 5`)
+	data["CampaignSuggestions"] = a.campaignSuggestions(ctx, 3)
 	now := time.Now().In(a.tz)
 	greet := "Good morning"
 	switch h := now.Hour(); {

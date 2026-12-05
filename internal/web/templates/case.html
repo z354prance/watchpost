@@ -14,6 +14,7 @@
       {{with $d.Resolves}}<div><dt>Resolves</dt><dd>{{.}}{{with $d.ResolvesAt}} <span class="tiny muted">· {{ago .}}</span>{{end}}</dd></div>{{end}}
       <div><dt>Evidence</dt><dd>{{len $d.Files}}</dd></div>
       {{if $c.Outcome}}<div><dt>Outcome</dt><dd>{{$c.Outcome}}</dd></div>{{end}}
+      {{range $d.Campaigns}}<div><dt>Campaign</dt><dd><a href="/campaigns/{{.ID}}">{{.Name}}</a> <span class="tiny muted">· {{.Open}} open</span></dd></div>{{end}}
     </dl>
     {{with $d.Next}}<p class="case-next"><b>Next step:</b> {{.}}</p>{{end}}
   </div>

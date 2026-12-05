@@ -716,3 +716,11 @@ form.inl { display: inline; margin-left: 8px; }
 .ack { background: var(--card); color: var(--ink); border: 1px dashed var(--field); border-radius: 10px; padding: 12px 14px; font-family: inherit; font-size: 13.5px; white-space: pre-wrap; max-height: none; }
 .w260 { width: 260px; }
 @media (max-width: 820px) { .case-head { position: static; grid-template-columns: 1fr; } .case-head-actions { align-items: flex-start; } }
+
+/* Campaigns and Mailboxes */
+.shared { display: flex; flex-wrap: wrap; gap: 6px; }
+.mbx-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; align-items: start; }
+.mbx-tree { list-style: none; padding: 0; margin: 8px 0 0; font-size: 13.5px; }
+.mbx-tree li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--line-2); }
+.mbx-tree li.d1 { padding-left: 16px; } .mbx-tree li.d2 { padding-left: 32px; } .mbx-tree li.d3 { padding-left: 48px; } .mbx-tree li.d4 { padding-left: 64px; }
+.mbx-meta { display: flex; gap: 6px; align-items: center; color: var(--muted); font-size: 12.5px; white-space: nowrap; }

@@ -156,6 +156,16 @@
     <p class="small">{{if $d.MailWaiting}}{{$d.MailWaiting}} waiting{{with $d.MailInfo.ICANN}} · {{.}} ICANN notice{{if ne . 1}}s{{end}}{{end}}{{with $d.MailInfo.LE}} · {{.}} law enforcement{{end}}{{else}}Nothing waiting.{{end}}</p>
     {{if $d.MailWaiting}}<a class="btn primary sm mt8" href="/mail-review">Start reviewing</a>{{end}}
   </section>
+  {{if or $d.Campaigns $d.CampaignSuggestions}}
+  <section class="card mw-summary">
+    <h2>Campaigns</h2>
+    <ul class="list small">
+      {{range $d.Campaigns}}<li><a href="/campaigns/{{.ID}}"><b>{{.Name}}</b></a> · {{.Open}} open</li>{{end}}
+      {{range $d.CampaignSuggestions}}<li><span class="badge camp">suggested</span> {{.Count}} cases share {{short .What 60}} · <a href="/campaigns">review</a></li>{{end}}
+    </ul>
+    <a class="mw-link" href="/campaigns">All campaigns</a>
+  </section>
+  {{end}}
   <section class="card mw-summary">
     <h2>Team today</h2>
     {{if $d.Team}}<ul class="team-list small">{{range $d.Team}}<li><span>{{.Name}}{{if .Away}} <span class="tiny muted">(away)</span>{{end}}</span><span>{{.Open}} open{{if .Overdue}} · <b class="warn-text">{{.Overdue}} overdue</b>{{end}}</span></li>{{end}}

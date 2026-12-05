@@ -306,6 +306,7 @@ func (a *App) indexCase(ctx context.Context, caseID int64) {
 		a.log.Printf("index case %d: %v", caseID, err)
 	}
 	a.tagRegistrar(ctx, caseID, kind, target)
+	a.indexSignals(ctx, caseID, kind, target)
 }
 
 // caseProviderNames finds the registrar of the case's domain and the

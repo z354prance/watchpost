@@ -164,8 +164,14 @@ func (a *App) reviewDetail(ctx context.Context, it *ReviewItem, u *User, ts Tria
 	// Open cases sharing this target's hosting, for a hint about campaigns.
 	if it.Precheck != nil && len(it.Precheck.IPs) > 0 {
 		var n int
-		a.db().QueryRowContext(ctx, `SELECT count(DISTINCT i.case_id) FROM case_indicators i JOIN cases c ON c.id=i.case_id
-			WHERE c.status<>'closed' AND i.kind='ip' AND i.value = ANY($1)`, pq.Array(it.Precheck.IPs)).Scan(&n)
+		var ips []string
+		for _, ip := range it.Precheck.IPs {
+			if !genericSignal("ip", ip) {
+				ips = append(ips, ip)
+			}
+		}
+		a.db().QueryRowContext(ctx, `SELECT count(DISTINCT s.case_id) FROM case_signals s JOIN cases c ON c.id=s.case_id
+			WHERE c.status<>'closed' AND s.kind='ip' AND s.value = ANY($1)`, pq.Array(ips)).Scan(&n)
 		data["SharedHosting"] = n
 	}
 	return nil

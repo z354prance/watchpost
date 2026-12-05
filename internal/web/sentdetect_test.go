@@ -49,3 +49,18 @@ func TestNextStep(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestGenericSignal(t *testing.T) {
+	for _, c := range []struct {
+		kind, value string
+		want        bool
+	}{
+		{"ns", "ns1.cloudflare.com ns2.cloudflare.com", true}, {"ns", "ns1.shoe-dns.example ns2.shoe-dns.example", false},
+		{"ip", "104.21.3.4", true}, {"ip", "185.234.72.19", false}, {"ip", "2606:4700::1", true},
+		{"registrant", "redacted@privacy.example", true}, {"registrant", "badguy@mail.example", false},
+	} {
+		if genericSignal(c.kind, c.value) != c.want {
+			t.Errorf("%s %s", c.kind, c.value)
+		}
+	}
+}

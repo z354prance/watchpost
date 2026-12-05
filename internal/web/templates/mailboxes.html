@@ -1,0 +1,23 @@
+{{define "content"}}
+{{$d := .Data}}
+<div class="head"><div class="grow"><h1>Tools</h1><div class="sub">Mailboxes your Bronkra key{{with $d.Account}} ({{.}}){{end}} can read: your own and each shared one. Read-only.</div></div></div>
+{{template "toolsnav" "mailboxes"}}
+{{with $d.Error}}<p class="notice">Couldn't list the mailboxes: {{.}}. Add or check your key under <a href="/account">Account</a>.</p>{{end}}
+<div class="mbx-grid">
+{{range $d.Boxes}}
+  <section class="card">
+    <div class="item-head"><h2 class="break">{{.Address}}</h2>{{if .Own}}<span class="tag">yours</span>{{else}}<span class="tag">shared</span>{{end}}</div>
+    <p class="tiny muted">{{len .Folders}} folders · {{.Total}} messages{{if .Watched}} · {{.Watched}} watched{{end}}</p>
+    <ul class="mbx-tree">
+    {{range .Folders}}
+      <li class="d{{if gt .Depth 4}}4{{else}}{{.Depth}}{{end}}">
+        <span class="mbx-name">{{.Name}}{{if .Sent}} <span class="tiny muted">(sent)</span>{{end}}</span>
+        <span class="mbx-meta">{{if .Total}}{{.Total}}{{end}}
+          {{if .Watches}}{{range .Watches}}<span class="badge trust">watched: {{.}}</span>{{end}}{{else if not .Sent}}<a class="tiny" href="/mail-watches/new?folder={{.ID}}">Watch</a>{{end}}</span>
+      </li>
+    {{end}}
+    </ul>
+  </section>
+{{end}}
+</div>
+{{end}}

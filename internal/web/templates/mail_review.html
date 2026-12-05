@@ -102,7 +102,7 @@
       {{else}}{{if eq $p.Kind "domain"}}<dt>Checks</dt><dd class="tiny muted">running…</dd>{{end}}{{end}}
       <dt>Request</dt><dd>{{$d.ReqName}}{{with $it.ICANNLabel}} · {{.}}{{end}}{{if $d.Due}} · due {{$d.Due}}{{end}}</dd>
     </dl>
-    {{with $d.SharedHosting}}<p class="notice small mt8"><b>Shares hosting with {{.}} open case(s).</b> It may be part of a campaign.</p>{{end}}
+    {{with $d.SharedHosting}}<p class="notice small mt8"><b>Shares hosting with {{.}} open case(s).</b> It may be part of a <a href="/campaigns">campaign</a>.</p>{{end}}
 
     {{if $it.SuggestRef}}
     <div class="mr-box">

@@ -1,0 +1,36 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}
+<div class="head"><div class="grow"><h1>Campaigns</h1>
+  <div class="sub">Open cases that look like one operation: the same nameservers, hosting or registrant. Watchpost suggests them from its own DNS and registration lookups (never the sites); you decide.</div></div></div>
+
+{{if $d.Suggestions}}
+<section class="card">
+  <h2>Suggested</h2>
+  <ul class="list">
+  {{range $d.Suggestions}}
+    <li>
+      <div class="item-head"><b>{{.Count}} open cases share {{.What}}</b></div>
+      <div class="small muted">{{range $i, $r := .Refs}}{{if lt $i 12}}{{if $i}}, {{end}}<a href="/cases/{{$r}}">{{$r}}</a>{{end}}{{end}}{{if gt (len .Refs) 12}} and {{len .Refs}} in all{{end}}{{if .FirstDay}} · registered {{.FirstDay}}{{if ne .FirstDay .LastDay}} to {{.LastDay}}{{end}}{{end}}</div>
+      <div class="inline mt8">
+        <form method="post" action="/campaigns" class="inline">{{template "csrf" $u}}<input type="hidden" name="action" value="create"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="value" value="{{.Value}}">
+          <input name="name" placeholder="{{.Name}}" aria-label="Campaign name" class="w260"><button class="btn sm primary">Make a campaign</button></form>
+        <form method="post" action="/campaigns">{{template "csrf" $u}}<input type="hidden" name="action" value="dismiss"><input type="hidden" name="kind" value="{{.Kind}}"><input type="hidden" name="value" value="{{.Value}}"><button class="btn sm">Not related</button></form>
+      </div>
+    </li>
+  {{end}}
+  </ul>
+</section>
+{{end}}
+
+<section class="card flush">
+  <table>
+    <thead><tr><th>Campaign</th><th>Cases</th><th class="hide-sm">Made</th></tr></thead>
+    <tbody>
+    {{range $d.Open}}<tr><td><a href="/campaigns/{{.ID}}"><b>{{.Name}}</b></a><div class="tiny muted">{{.Basis}}</div></td><td>{{.Open}} open{{if ne .Open .Total}} · {{.Total}} in all{{end}}</td><td class="hide-sm small">{{.By}} · {{date .CreatedAt}}</td></tr>
+    {{else}}<tr><td colspan="3" class="empty">No open campaigns.{{if not $d.Suggestions}} Suggestions appear here when three or more open cases share nameservers, hosting or a registrant.{{end}}</td></tr>{{end}}
+    </tbody>
+  </table>
+</section>
+{{if $d.Closed}}<details class="bare mt12"><summary class="small">Closed campaigns ({{len $d.Closed}})</summary>
+  <ul class="list small">{{range $d.Closed}}<li><a href="/campaigns/{{.ID}}">{{.Name}}</a> · {{.Total}} cases</li>{{end}}</ul></details>{{end}}
+{{end}}

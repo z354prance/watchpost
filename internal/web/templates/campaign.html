@@ -1,0 +1,51 @@
+{{define "content"}}
+{{$d := .Data}}{{$u := .User}}{{$k := $d.K}}
+<div class="crumbs"><a href="/campaigns">← Campaigns</a></div>
+<div class="head"><div class="grow"><h1>{{$k.Name}}{{if $k.ClosedAt}} <span class="chip plain">closed</span>{{end}}</h1>
+  <div class="sub">{{$k.Open}} open of {{$k.Total}} cases · {{$k.Basis}}{{if $d.FirstDay}} · registered {{$d.FirstDay}}{{if ne $d.FirstDay $d.LastDay}} to {{$d.LastDay}}{{end}}{{end}} · made by {{$k.By}} {{date $k.CreatedAt}}</div></div>
+  <a class="btn sm" href="/cases?view=all&amp;campaign={{$k.ID}}">Open in the case list</a></div>
+
+{{if $d.Shared}}<section class="card"><h2>What they share</h2><div class="shared mt8">
+  {{range $d.Shared}}<span class="badge camp">{{if eq .Kind "ns"}}Nameservers{{else if eq .Kind "ip"}}Hosting{{else if eq .Kind "registrant"}}Registrant{{else}}Registrar{{end}} {{short .Value 70}} · {{.N}}</span>{{end}}</div></section>{{end}}
+
+<form id="kbulk" method="post" action="/campaigns/{{$k.ID}}" class="bulkbar mt12" data-bulk data-bulk-noun="case">{{template "csrf" $u}}
+  <span class="small"><b data-bulk-count>0</b> selected</span>
+  <select name="action" aria-label="Action" data-bulk-action>
+    <option value="">Act on ticked…</option>
+    <option value="assign">Assign…</option>
+    {{if $d.HydraOn}}<option value="capture">Capture screenshots (Hydra)</option>{{end}}
+    <option value="decision">Record the same decision…</option>
+    <option value="remove">Remove from the campaign</option>
+  </select>
+  <select name="assignee" aria-label="Assign to" data-for="assign"><option value="">Me</option>{{range $d.People}}<option value="{{.ID}}">{{if .Name}}{{.Name}}{{else}}{{.Email}}{{end}}</option>{{end}}</select>
+  <select name="category" aria-label="Decision category" data-for="decision">{{range $d.Categories}}<option>{{.}}</option>{{end}}</select>
+  <input name="rationale" placeholder="Why (recorded on each case)" aria-label="Decision" data-for="decision" class="w260">
+  <button class="btn sm primary">Apply</button>
+</form>
+<section class="card flush">
+  <table>
+    <thead><tr><th class="sel"><input type="checkbox" aria-label="Select all" data-bulk-all></th><th>Domain</th><th>Case</th><th class="hide-sm">Registrar</th><th>Status</th><th class="hide-sm">Next step</th></tr></thead>
+    <tbody>
+    {{range $d.Rows}}<tr>
+      <td class="sel"><input type="checkbox" name="ids" value="{{.ID}}" form="kbulk" aria-label="Select {{.Ref}}"></td>
+      <td class="mono break">{{.Target}}{{with .Resolves}} <span class="badge{{if eq . "doesn't resolve"}} down{{end}}">{{.}}</span>{{end}}</td>
+      <td><a href="/cases/{{.Ref}}">{{.Ref}}</a><div class="tiny muted">{{short .Title 60}}</div></td>
+      <td class="hide-sm small">{{.Registrar}}{{if hasTag .Tags "our-registrar"}} <span class="badge">ours</span>{{end}}</td>
+      <td>{{template "status" .Status}}{{with .Assignee}}<div class="tiny">{{.}}</div>{{end}}</td>
+      <td class="hide-sm small">{{.Next}}</td>
+    </tr>{{end}}
+    </tbody>
+  </table>
+</section>
+
+<div class="grid g2 mt16">
+  <section class="card"><h2>Add a case</h2>
+    <form method="post" action="/campaigns/{{$k.ID}}" class="inline mt8">{{template "csrf" $u}}<input type="hidden" name="action" value="add"><input name="ref" placeholder="WP-1234" aria-label="Case ID" required class="w140"><button class="btn sm">Add</button></form></section>
+  <section class="card"><h2>Name and notes</h2>
+    <form method="post" action="/campaigns/{{$k.ID}}" class="mt8">{{template "csrf" $u}}<input type="hidden" name="action" value="rename">
+      <div class="field"><input name="name" value="{{$k.Name}}" aria-label="Name" required></div>
+      <div class="field"><textarea name="note" aria-label="Notes" class="minh60" placeholder="What ties these together, who's behind it…">{{$k.Note}}</textarea></div>
+      <div class="inline"><button class="btn sm">Save</button></div></form>
+    <form method="post" action="/campaigns/{{$k.ID}}" class="mt8">{{template "csrf" $u}}{{if $k.ClosedAt}}<input type="hidden" name="action" value="reopen"><button class="linkbtn small">Reopen the campaign</button>{{else}}<input type="hidden" name="action" value="close"><button class="linkbtn small">Close the campaign</button>{{end}}</form></section>
+</div>
+{{end}}

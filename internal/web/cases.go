@@ -76,6 +76,9 @@ func (a *App) caseList(w http.ResponseWriter, r *http.Request, u *User) {
 	if q.Get("view") == "mygroups" {
 		where = append(where, "c.status<>'closed'", "c.group_id IN (SELECT group_id FROM group_members WHERE user_id="+arg(u.ID)+")")
 	}
+	if k := formID(q.Get("campaign")); k > 0 {
+		where = append(where, "c.id IN (SELECT case_id FROM campaign_cases WHERE campaign_id="+arg(k)+")")
+	}
 	if t := strings.TrimSpace(q.Get("tag")); t != "" {
 		where = append(where, "EXISTS(SELECT 1 FROM case_tags t WHERE t.case_id=c.id AND t.tag="+arg(strings.ToLower(t))+")")
 	}
@@ -419,6 +422,7 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 	// a reply for the reporter.
 	facts := a.caseFactsFor(ctx, []int64{c.ID})[c.ID]
 	data["Next"] = nextStep(c, facts, a.today())
+	data["Campaigns"] = a.caseCampaigns(ctx, c.ID)
 	data["Facts"] = facts
 	if c.Kind == "domain" {
 		if n, _, ok := a.caseRegistrar(ctx, c.ID, c.Target); ok {
