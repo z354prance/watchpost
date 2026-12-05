@@ -123,6 +123,41 @@ func (a *App) startTakedown(ctx context.Context, c *Case, u *User, every, days i
 	return nil
 }
 
+// autoTakedown starts tracking for a new case with a domain to check, unless
+// it's already tracked. Every 6 hours for 30 days.
+func (a *App) autoTakedown(ctx context.Context, caseID int64, kind, target string) {
+	host, ok := takedownTarget(&Case{Kind: kind, Target: target})
+	if !ok {
+		return
+	}
+	res, err := a.db().ExecContext(ctx, `INSERT INTO takedown_watches (case_id, target, every_hours, ends_at, next_check, auto)
+		VALUES ($1,$2,6, now() + interval '30 days', now() + interval '5 minutes', true) ON CONFLICT (case_id) DO NOTHING`, caseID, host)
+	if err == nil {
+		if n, _ := res.RowsAffected(); n > 0 {
+			a.event(ctx, caseID, 0, "takedown tracking started", host+", automatically: every 6 hours for 30 days")
+		}
+	}
+}
+
+// takedownAfterShot asks Hydra for an "after" screenshot once a takedown is
+// confirmed, so the case shows what the address gives now.
+func (a *App) takedownAfterShot(ctx context.Context, caseID int64, host string) {
+	if _, _, ok := hydraConfig(); !ok {
+		return
+	}
+	var ref string
+	var by sql.NullInt64
+	if a.db().QueryRowContext(ctx, `SELECT ref, COALESCE(assignee_id, created_by) FROM cases WHERE id=$1`, caseID).Scan(&ref, &by) != nil {
+		return
+	}
+	var id int64
+	if a.db().QueryRowContext(ctx, `INSERT INTO hydra_captures (case_id, target, country, device, ref, requested_by)
+		VALUES ($1,$2,$3,'desktop',$4,$5) RETURNING id`, caseID, host, hydraDefaultCountry(), ref+" · after takedown", by).Scan(&id) == nil {
+		a.db().ExecContext(ctx, `UPDATE takedown_watches SET after_capture_id=$2 WHERE case_id=$1`, caseID, id)
+		a.wakeHydra()
+	}
+}
+
 func containsInt(list []int, v int) bool {
 	for _, x := range list {
 		if x == v {
@@ -139,6 +174,9 @@ func (a *App) takedownAction(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	ctx := r.Context()
 	dest := caseURL(c, "") + "#takedown"
+	if r.FormValue("return") == "home" {
+		dest = "/"
+	}
 	switch r.FormValue("action") {
 	case "start":
 		if err := a.startTakedown(ctx, c, u, int(formID(r.FormValue("every"))), int(formID(r.FormValue("days")))); err != nil {
@@ -153,6 +191,25 @@ func (a *App) takedownAction(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 		a.db().ExecContext(ctx, `UPDATE takedown_watches SET next_check=now() WHERE case_id=$1 AND stopped_at IS NULL`, c.ID)
 		flash(w, "A check will run within a minute.")
+	case "close":
+		// A person agrees it's down: close the case as taken down.
+		if c.Status == "closed" {
+			break
+		}
+		a.db().ExecContext(ctx, `UPDATE takedown_watches SET reviewed_at=now(), reviewed_by=$2, stopped_at=COALESCE(stopped_at, now()) WHERE case_id=$1`, c.ID, u.ID)
+		a.db().ExecContext(ctx, `UPDATE cases SET status='closed', outcome='Taken down', closed_at=now(), version=version+1, updated_at=now() WHERE id=$1`, c.ID)
+		a.event(ctx, c.ID, u.ID, "closed", "Taken down: confirmed by "+u.Display()+" after takedown tracking")
+		a.scheduleIndex(c.ID)
+		flash(w, c.Ref+" closed as taken down.")
+	case "notyet":
+		// Not convinced: keep watching for another 14 days.
+		a.db().ExecContext(ctx, `UPDATE takedown_watches SET reviewed_at=now(), reviewed_by=$2, stopped_at=NULL, stop_reason='', confirmed_at=NULL,
+			down_since=NULL, state='pending', ends_at=GREATEST(ends_at, now() + interval '14 days'), next_check=now() + interval '1 hour' WHERE case_id=$1`, c.ID, u.ID)
+		a.event(ctx, c.ID, u.ID, "takedown tracking resumed", "Not taken down yet, per "+u.Display()+"; checking again for 14 days")
+		flash(w, "Tracking continues for "+c.Ref+".")
+	case "seen":
+		a.db().ExecContext(ctx, `UPDATE takedown_watches SET reviewed_at=now(), reviewed_by=$2 WHERE case_id=$1`, c.ID, u.ID)
+		flash(w, "Noted.")
 	case "stop":
 		res, _ := a.db().ExecContext(ctx, `UPDATE takedown_watches SET stopped_at=now(), stop_reason='stopped' WHERE case_id=$1 AND stopped_at IS NULL`, c.ID)
 		if n, _ := res.RowsAffected(); n > 0 {
@@ -304,8 +361,9 @@ func (a *App) checkTakedown(ctx context.Context, caseID int64) {
 	switch {
 	case newState == "down" && state == "down":
 		// Two checks in a row agree: confirmed.
-		db.ExecContext(ctx, `UPDATE takedown_watches SET confirmed_at=now(), stopped_at=now(), stop_reason='confirmed' WHERE case_id=$1`, caseID)
-		a.event(ctx, caseID, 0, "takedown confirmed", detail)
+		db.ExecContext(ctx, `UPDATE takedown_watches SET confirmed_at=now(), stopped_at=now(), stop_reason='confirmed', reviewed_at=NULL WHERE case_id=$1`, caseID)
+		a.event(ctx, caseID, 0, "takedown confirmed", detail+". Waiting for someone to confirm and close the case (My work → Appear taken down).")
+		a.takedownAfterShot(ctx, caseID, target)
 	case newState == "down":
 		// Recheck within the hour to confirm.
 		db.ExecContext(ctx, `UPDATE takedown_watches SET down_since=now(), next_check=LEAST(next_check, now() + interval '1 hour') WHERE case_id=$1`, caseID)

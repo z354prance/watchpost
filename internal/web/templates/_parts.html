@@ -77,9 +77,9 @@
 <article class="mw-row priority-{{$r.Priority}}{{if overdue $r.DueOn}} is-overdue{{end}}{{if $r.Claim}} claimable{{end}}">
   <a class="mw-row-main" href="/cases/{{$r.Ref}}">
     <span class="priority-tag priority-{{$r.Priority}}"><i aria-hidden="true"></i>{{title $r.Priority}}</span>
-    <span class="mw-row-id"><strong title="{{$r.Title}}">{{$r.Title}}</strong>
+    <span class="mw-row-id"><strong title="{{$r.Title}}">{{with $r.ICANNLabel}}<span class="badge icann">ICANN · {{.}}</span> {{end}}{{if hasTag $r.Tags "law-enforcement"}}<span class="badge le">Law enforcement</span> {{end}}{{$r.Title}}</strong>
       <span class="mw-row-sec"><span class="mono">{{$r.Ref}}</span>{{with $r.Target}} · <span class="mono">{{.}}</span>{{end}}{{range $r.Tags}} · {{.}}{{end}}</span>
-      <span class="mw-row-standing">{{with $r.LastSent}}Report sent {{ago .}}{{else}}No report sent yet{{end}}</span></span>
+      {{with $r.Next}}<span class="mw-row-next"><b>Next:</b> {{.}}</span>{{else}}<span class="mw-row-standing">{{with $r.LastSent}}Report sent {{ago .}}{{else}}No report sent yet{{end}}</span>{{end}}</span>
     <span class="mw-row-meta">{{if not $r.Claim}}<span class="mw-row-who">{{$r.Assignee}}</span>{{end}}
     <span class="mw-row-due{{if overdue $r.DueOn}} overdue{{else if dueToday $r.DueOn}} due-today{{end}}">{{if $r.DueOn}}{{if overdue $r.DueOn}}Overdue · {{else if dueToday $r.DueOn}}Due today · {{else}}Due {{end}}{{$r.DueOn}}{{else}}No due date{{end}}</span>
     <span class="chip plain mw-row-status">{{title $r.Status}}</span></span>

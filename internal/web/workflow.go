@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -154,6 +155,20 @@ type HomeRow struct {
 	Case
 	LastSent *time.Time
 	Claim    bool
+	Next     string // the next step, in plain words
+}
+
+// ICANNRound reads the round from the case's tags, for its label.
+func (r HomeRow) ICANNLabel() string {
+	for i := 1; i <= 4; i++ {
+		if hasTag(&r.Case, fmt.Sprintf("icann-round-%d", i)) {
+			return icannRoundName(i)
+		}
+	}
+	if hasTag(&r.Case, "icann-notice") {
+		return "notice"
+	}
+	return ""
 }
 
 type WatchItem struct {
@@ -231,10 +246,11 @@ func (a *App) myWork(w http.ResponseWriter, r *http.Request, u *User) {
 		}
 		rows.Close()
 	}
+	facts := a.caseFactsFor(ctx, ids)
 	toRows := func(cs []*Case) []HomeRow {
 		out := make([]HomeRow, 0, len(cs))
 		for _, c := range cs {
-			hr := HomeRow{Case: *c, Claim: c.AssigneeID == 0}
+			hr := HomeRow{Case: *c, Claim: c.AssigneeID == 0, Next: nextStep(c, facts[c.ID], today)}
 			if t, ok := sent[c.ID]; ok {
 				hr.LastSent = &t
 			}
@@ -276,6 +292,29 @@ func (a *App) myWork(w http.ResponseWriter, r *http.Request, u *User) {
 		count(*) FILTER (WHERE status<>'closed' AND priority='urgent') FROM cases`, u.ID, today).
 		Scan(&stats.Open, &stats.Mine, &stats.Unassigned, &stats.Overdue, &stats.Urgent)
 	data["Stats"] = stats
+	// The day's picture: counts, what appears taken down, the team's load.
+	var top struct{ Overdue, Today, ICANN int }
+	a.db().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE due_on < $2), count(*) FILTER (WHERE due_on = $2),
+		count(*) FILTER (WHERE EXISTS (SELECT 1 FROM case_tags t WHERE t.case_id=c.id AND t.tag='icann-notice'))
+		FROM cases c WHERE status<>'closed' AND (assignee_id=$1 OR assignee_id IS NULL)`, u.ID, today).Scan(&top.Overdue, &top.Today, &top.ICANN)
+	data["Top"] = top
+	data["TakenDown"] = a.appearTakenDown(ctx, u.ID)
+	data["MailWaiting"] = a.reviewWaiting(ctx)
+	var mailInfo struct{ ICANN, LE int }
+	a.db().QueryRowContext(ctx, `SELECT count(*) FILTER (WHERE request_type='icann_notice'), count(*) FILTER (WHERE request_type='law_enforcement')
+		FROM mail_review WHERE status='waiting' AND NOT junk`).Scan(&mailInfo.ICANN, &mailInfo.LE)
+	data["MailInfo"] = mailInfo
+	data["Team"], data["TeamUnassigned"] = a.teamToday(ctx)
+	now := time.Now().In(a.tz)
+	greet := "Good morning"
+	switch h := now.Hour(); {
+	case h >= 17:
+		greet = "Good evening"
+	case h >= 12:
+		greet = "Good afternoon"
+	}
+	data["Greeting"] = greet + ", " + firstName(u)
+	data["TodayLong"] = now.Format("Monday, January 2")
 	a.render(w, r, u, "home", "My work", data)
 }
 

@@ -20,7 +20,7 @@ var (
 	kinds              = []string{"domain", "ip", "url", "email", "complaint"}
 	statuses           = []string{"new", "investigating", "waiting", "closed"}
 	priorities         = []string{"low", "normal", "high", "urgent"}
-	outcomes           = []string{"Confirmed abuse", "Insufficient evidence", "Referred elsewhere", "Not abuse", "Duplicate"}
+	outcomes           = []string{"Confirmed abuse", "Taken down", "Insufficient evidence", "Referred elsewhere", "Not abuse", "Duplicate"}
 	decisionCategories = []string{"Assessment", "Action taken", "Report sent", "No action", "Referral"}
 )
 
@@ -259,6 +259,7 @@ func (a *App) caseCreate(w http.ResponseWriter, r *http.Request, u *User) {
 	if r.FormValue("run_lookups") == "on" && kind != "complaint" {
 		a.startLookups(id, kind, target, u.ID, []string{"dns", "rdap", "contacts"})
 	}
+	a.autoTakedown(r.Context(), id, kind, target)
 	flash(w, "Case "+ref+" created.")
 	http.Redirect(w, r, "/cases/"+ref, http.StatusSeeOther)
 }

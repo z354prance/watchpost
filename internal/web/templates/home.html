@@ -2,27 +2,31 @@
 {{$d := .Data}}{{$u := .User}}
 <div class="head mw-head">
   <div class="grow">
-    <h1>My work</h1>
-    <div class="sub">Everything that needs you, in one place.</div>
+    <h1>{{if eq $d.View "overview"}}{{$d.Greeting}}{{else}}My work{{end}}</h1>
+    <div class="sub">{{$d.TodayLong}} · what needs you today</div>
   </div>
-  <nav class="mw-jump" aria-label="Jump to">
-    <a href="/#needs-attention">Needs attention <span>{{len $d.AttentionRows}}</span></a>
-    <a href="/#waiting-on-reply">Waiting on reply <span>{{len $d.WaitingRows}}</span></a>
-    <a href="/#my-cases">Mine <span>{{$d.Stats.Mine}}</span></a>
-    <a href="/#unassigned-cases">Unassigned <span>{{$d.Stats.Unassigned}}</span></a>
-  </nav>
 </div>
 {{template "myworktabs" $d}}
 
 {{if $u.Away}}<p class="notice info mb14">You're marked as away until {{$u.Away}}. <a href="/account">Change</a></p>{{end}}
 
+{{if eq $d.View "overview"}}
+<nav class="mw-counts" aria-label="Today">
+  <a class="mw-count bad" href="/cases?view=active&amp;due=overdue"><b>{{$d.Top.Overdue}}</b><span>Overdue</span></a>
+  <a class="mw-count" href="/#needs-attention"><b>{{$d.Top.Today}}</b><span>Due today</span></a>
+  <a class="mw-count" href="/mail-review"><b>{{$d.MailWaiting}}</b><span>Waiting in Mail review</span></a>
+  <a class="mw-count icann" href="/cases?view=active&amp;tag=icann-notice"><b>{{$d.Top.ICANN}}</b><span>ICANN notices open</span></a>
+  <a class="mw-count ok" href="/#taken-down"><b>{{len $d.TakenDown}}</b><span>Appear taken down</span></a>
+</nav>
+{{end}}
+
 <div class="mw-layout">
   <div class="mw-queues">
   {{if eq $d.View "overview"}}
     <section class="card mw-panel" id="needs-attention">
-      <div class="mw-panel-head"><div><h2>Needs attention</h2><div class="mw-panel-sub">Your cases and unassigned work · overdue, urgent or due today</div></div></div>
+      <div class="mw-panel-head"><div><h2>Do first</h2><div class="mw-panel-sub">Your cases and unassigned work · overdue, then due today, then urgent</div></div></div>
       {{if $d.AttentionRows}}<div class="mw-rows">{{range $d.AttentionRows}}{{template "mwrow" (pair . $u)}}{{end}}</div>
-      {{else}}<p class="mw-empty">No urgent or due work in your queues.</p>{{end}}
+      {{else}}<p class="mw-empty">Nothing overdue, due today or urgent.</p>{{end}}
       {{if $d.DueFollowups}}
       <h3 class="mw-subhead">Follow-ups due this week</h3>
       <ul class="list">
@@ -40,9 +44,30 @@
       {{end}}
     </section>
 
+    {{if $d.TakenDown}}
+    <section class="card mw-panel" id="taken-down">
+      <div class="mw-panel-head"><div><h2>Appear taken down</h2><div class="mw-panel-sub">Found by takedown tracking (DNS and registration checks, never the site) · confirm and close, or keep watching</div></div></div>
+      <div class="mw-rows">{{range $d.TakenDown}}
+        <article class="mw-row td-row">
+          <a class="mw-row-main" href="/cases/{{.Ref}}#takedown"><span class="mw-row-id"><strong>{{.Target}} {{if eq .State "down"}}<span class="badge down">appears down</span>{{else}}<span class="badge camp">moved host</span>{{end}}</strong>
+            <span class="mw-row-sec"><span class="mono">{{.Ref}}</span> · {{.Title}}</span>
+            <span class="mw-row-standing">{{short .Detail 160}}{{with .When}} · {{ago .}}{{end}}{{if .AfterStatus}} · after-screenshot {{if eq .AfterStatus "linked"}}in evidence{{else if eq .AfterStatus "failed"}}couldn't load the page{{else}}on its way{{end}}{{end}}</span></span></a>
+          <div class="td-actions">
+          {{if eq .State "down"}}
+            <form method="post" action="/cases/{{.Ref}}/takedown">{{template "csrf" $u}}<input type="hidden" name="return" value="home"><input type="hidden" name="action" value="close"><button class="btn sm primary">Confirm &amp; close</button></form>
+            <form method="post" action="/cases/{{.Ref}}/takedown">{{template "csrf" $u}}<input type="hidden" name="return" value="home"><input type="hidden" name="action" value="notyet"><button class="btn sm">Not yet</button></form>
+          {{else}}
+            <a class="btn sm" href="/cases/{{.Ref}}#takedown">Review</a>
+            <form method="post" action="/cases/{{.Ref}}/takedown">{{template "csrf" $u}}<input type="hidden" name="return" value="home"><input type="hidden" name="action" value="seen"><button class="btn sm">Seen</button></form>
+          {{end}}
+          </div>
+        </article>{{end}}</div>
+    </section>
+    {{end}}
+
     {{if $d.WaitingRows}}
     <section class="card mw-panel" id="waiting-on-reply">
-      <div class="mw-panel-head"><div><h2>Waiting on reply</h2><div class="mw-panel-sub">Your cases waiting on a provider or reporter · oldest first</div></div></div>
+      <div class="mw-panel-head"><div><h2>Waiting on others</h2><div class="mw-panel-sub">Your cases waiting on a provider or reporter · oldest first</div></div></div>
       <div class="mw-rows">{{range $d.WaitingRows}}{{template "mwrow" (pair . $u)}}{{end}}</div>
     </section>
     {{end}}
@@ -125,7 +150,19 @@
   {{end}}
   </div>
 
-  <aside class="card mw-summary" aria-label="Case summary">
+  <aside class="mw-side">
+  <section class="card mw-summary">
+    <h2>Mail review</h2>
+    <p class="small">{{if $d.MailWaiting}}{{$d.MailWaiting}} waiting{{with $d.MailInfo.ICANN}} · {{.}} ICANN notice{{if ne . 1}}s{{end}}{{end}}{{with $d.MailInfo.LE}} · {{.}} law enforcement{{end}}{{else}}Nothing waiting.{{end}}</p>
+    {{if $d.MailWaiting}}<a class="btn primary sm mt8" href="/mail-review">Start reviewing</a>{{end}}
+  </section>
+  <section class="card mw-summary">
+    <h2>Team today</h2>
+    {{if $d.Team}}<ul class="team-list small">{{range $d.Team}}<li><span>{{.Name}}{{if .Away}} <span class="tiny muted">(away)</span>{{end}}</span><span>{{.Open}} open{{if .Overdue}} · <b class="warn-text">{{.Overdue}} overdue</b>{{end}}</span></li>{{end}}
+      <li><span class="muted">Unassigned</span><span>{{$d.TeamUnassigned}}</span></li></ul>
+    {{else}}<p class="small muted">No open cases are assigned yet · {{$d.TeamUnassigned}} unassigned.</p>{{end}}
+  </section>
+  <section class="card mw-summary" aria-label="Case summary">
     <h2>At a glance</h2>
     <nav class="mw-stats" aria-label="Case filters">
       <a class="mw-overdue" href="/cases?view=active&amp;due=overdue"><span>Overdue</span><strong>{{$d.Stats.Overdue}}</strong></a>
@@ -143,6 +180,7 @@
       {{if not $d.DueFollowups}}<p class="small muted">No scheduled work for your cases.</p>{{end}}
       <a class="mw-link" href="/calendar">Open calendar</a>
     </div>
+  </section>
   </aside>
 </div>
 {{end}}

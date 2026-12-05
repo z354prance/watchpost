@@ -183,6 +183,14 @@ func (a *App) funcs() template.FuncMap {
 			return string(b)
 		},
 		"deref": func(b *bool) bool { return b != nil && *b },
+		"hasTag": func(tags []string, t string) bool {
+			for _, x := range tags {
+				if x == t {
+					return true
+				}
+			}
+			return false
+		},
 		"bytes": func(v any) string {
 			switch n := v.(type) {
 			case int:

@@ -267,6 +267,7 @@ func (a *App) createCaseFromPlan(ctx context.Context, m *MailWatch, p emailPlan,
 			lk = []string{"rdap", "network", "contacts"}
 		}
 		a.startLookups(id, ch.Kind, ch.Target, 0, lk)
+		a.autoTakedown(ctx, id, ch.Kind, ch.Target)
 		// A subdomain can be hosted apart from its root domain.
 		if ch.Kind == "domain" && ch.Target == p.Target && len(p.Rep.Domains) > 0 && p.Rep.Domains[0] != ch.Target {
 			a.startLookups(id, "domain", p.Rep.Domains[0], 0, []string{"dns", "contacts"})

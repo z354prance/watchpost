@@ -684,3 +684,19 @@ form.inl { display: inline; margin-left: 8px; }
 @media (max-width: 820px) { .mr { grid-template-columns: 1fr; } .mr-list { border-right: 0; border-bottom: 1px solid var(--line); } .mr-rows { max-height: 40vh; } }
 .mr-side .kv { grid-template-columns: 84px 1fr; }
 .mr-side .kv dd { overflow-wrap: anywhere; }
+
+/* My work: the day's picture */
+.mw-counts { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin: 0 0 18px; }
+.mw-count { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 12px 16px; text-decoration: none; color: var(--ink); }
+.mw-count:hover { border-color: var(--brand); }
+.mw-count b { display: block; font-size: 26px; line-height: 1.15; }
+.mw-count span { font-size: 12.5px; color: var(--muted); }
+.mw-count.bad b { color: var(--bad); } .mw-count.ok b { color: var(--ok); } .mw-count.icann b { color: #4b3aa0; }
+.mw-side { display: flex; flex-direction: column; gap: 16px; }
+.mw-row-next { font-size: 13px; color: var(--ink-2); }
+.td-row { display: grid; grid-template-columns: 1fr auto; gap: 10px; align-items: center; }
+.td-actions { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+.td-actions form { margin: 0; }
+.team-list { list-style: none; padding: 0; margin: 8px 0 0; }
+.team-list li { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line-2); }
+@media (max-width: 900px) { .mw-counts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
