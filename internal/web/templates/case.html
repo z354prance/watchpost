@@ -1,34 +1,41 @@
 {{define "content"}}
 {{$d := .Data}}{{$c := $d.Case}}{{$u := .User}}{{$base := printf "/cases/%s" $c.Ref}}
 <div class="crumbs"><a href="/cases">← Cases</a></div>
-<div class="head">
-  <div class="grow">
-    <h1>{{$c.Title}} {{template "status" $c.Status}}{{if ne $c.Priority "normal"}}<span class="chip {{$c.Priority}}">{{title $c.Priority}}</span>{{end}}</h1>
-    <div class="sub"><span class="ref">{{$c.Ref}}</span> · <span class="kind">{{$c.Kind}}</span>{{if $c.Target}} · <span class="mono break">{{$c.Target}}</span>{{end}}{{if $c.ReportedAs}} <span class="reported-as">(reported as <span class="mono break">{{$c.ReportedAs}}</span>)</span>{{end}} · opened <time datetime="{{iso $c.CreatedAt}}">{{date $c.CreatedAt}}</time>{{if $c.InboxAddress}} from <a href="/cases?view=all&amp;inbox={{$c.InboxAddress}}" title="{{$c.InboxLabel}}">{{$c.InboxAddress}}</a> <span class="tag inbox-{{$c.InboxKind}}">{{$c.InboxLabel}}</span>{{else}} by {{$c.CreatedBy}}{{end}}</div>
+<div class="case-head" id="case-head">
+  <div class="case-head-main">
+    <div class="case-head-top"><span class="ref">{{$c.Ref}}</span> · <span class="kind">{{$c.Kind}}</span> · {{template "status" $c.Status}}{{if ne $c.Priority "normal"}} <span class="chip {{$c.Priority}}">{{title $c.Priority}}</span>{{end}}
+      · opened <time datetime="{{iso $c.CreatedAt}}">{{date $c.CreatedAt}}</time>{{if $c.InboxAddress}} from <a href="/cases?view=all&amp;inbox={{$c.InboxAddress}}" title="{{$c.InboxLabel}}">{{$c.InboxAddress}}</a>{{else}} by {{$c.CreatedBy}}{{end}}</div>
+    <h1>{{$c.Title}}</h1>
+    <dl class="case-facts">
+      {{if $c.Target}}<div><dt>Target</dt><dd class="mono break">{{$c.Target}}{{if $c.ReportedAs}} <span class="tiny muted">(reported as {{$c.ReportedAs}})</span>{{end}}</dd></div>{{end}}
+      {{with $d.Registrar}}<div><dt>Registrar</dt><dd>{{.}}{{if hasTag $c.Tags "our-registrar"}} <span class="badge">ours</span>{{else if hasTag $c.Tags "other-registrar"}} <span class="badge">not ours</span>{{end}}</dd></div>{{end}}
+      <div><dt>Owner</dt><dd>{{if $c.Assignee}}{{$c.Assignee}}{{else}}<span class="muted">Unassigned</span>{{end}}</dd></div>
+      <div><dt>Due</dt><dd>{{if $c.DueOn}}<span class="{{if overdue $c.DueOn}}warn-text{{end}}">{{$c.DueOn}}{{if overdue $c.DueOn}} · overdue{{else if dueToday $c.DueOn}} · today{{end}}</span>{{else}}<span class="muted">—</span>{{end}}</dd></div>
+      {{with $d.Resolves}}<div><dt>Resolves</dt><dd>{{.}}{{with $d.ResolvesAt}} <span class="tiny muted">· {{ago .}}</span>{{end}}</dd></div>{{end}}
+      <div><dt>Evidence</dt><dd>{{len $d.Files}}</dd></div>
+      {{if $c.Outcome}}<div><dt>Outcome</dt><dd>{{$c.Outcome}}</dd></div>{{end}}
+    </dl>
+    {{with $d.Next}}<p class="case-next"><b>Next step:</b> {{.}}</p>{{end}}
   </div>
-  <div class="row-actions">
-    <form method="post" action="{{$base}}/watch">{{template "csrf" $u}}<input type="hidden" name="return" value="{{$base}}?tab={{$d.Tab}}"><button class="btn">{{if $c.Watching}}Watching ✓{{else}}Watch{{end}}</button></form>
-    {{if and $c.InboxAddress (ne $c.Status "closed")}}<details class="junk-menu"><summary class="btn ghost">This is junk mail</summary>
+  <div class="case-head-actions">
+    {{if ne $c.AssigneeID $u.ID}}<form method="post" action="{{$base}}/claim">{{template "csrf" $u}}<button class="btn primary">Take this case</button></form>
+    {{else if ne $c.Status "closed"}}<a class="btn primary" href="{{$base}}?tab=decisions">Record decision</a>{{end}}
+    <div class="inline">
+      {{if and $c.Target (ne $c.Kind "complaint")}}<a class="btn sm" href="{{$base}}?tab=evidence#capture">Capture screenshot</a>{{end}}
+      <a class="btn sm" href="{{$base}}?tab=correspondence">Write letter</a>
+      <form method="post" action="{{$base}}/watch">{{template "csrf" $u}}<input type="hidden" name="return" value="{{$base}}?tab={{$d.Tab}}"><button class="btn sm">{{if $c.Watching}}Watching ✓{{else}}Watch{{end}}</button></form>
+    </div>
+    {{if and $c.InboxAddress (ne $c.Status "closed")}}<details class="junk-menu"><summary class="linkbtn tiny">This is junk mail</summary>
       <form method="post" action="{{$base}}/junk" class="card junk-pop">{{template "csrf" $u}}
         <p class="small">Moves {{$c.Ref}} to the recycle bin (an administrator can restore it) and teaches the sorter that mail like this is junk.</p>
         {{with $c.Reporter}}<label class="check small"><input type="checkbox" name="ignore"> Never open cases from this sender again</label>{{end}}
         <button class="btn danger sm">Move to recycle bin as junk</button></form></details>{{end}}
-    {{if ne $c.AssigneeID $u.ID}}<form method="post" action="{{$base}}/claim">{{template "csrf" $u}}<button class="btn primary">Take this case</button></form>{{end}}
   </div>
 </div>
 
-<div class="card u8">
-  <div class="row-actions small">
-    <span><span class="muted">Owner</span> <b>{{if $c.Assignee}}{{$c.Assignee}}{{else}}Unassigned{{end}}</b></span>
-    <span class="muted">·</span>
-    <span><span class="muted">Due</span> <b>{{if $c.DueOn}}{{$c.DueOn}}{{if overdue $c.DueOn}} <span class="chip bad plain">overdue</span>{{end}}{{else}}—{{end}}</b></span>
-    <span class="muted">·</span>
-    <span><span class="muted">Evidence</span> <b>{{len $d.Files}}</b></span>
-    <span class="muted">·</span>
-    <span><span class="muted">Open follow-ups</span> <b>{{$n := 0}}{{range $d.Followups}}{{if not .DoneAt}}{{$n = add $n 1}}{{end}}{{end}}{{$n}}</b></span>
-    {{if $c.Outcome}}<span class="muted">·</span><span><span class="muted">Outcome</span> <b>{{$c.Outcome}}</b></span>{{end}}
-    <span class="right">{{range $c.Tags}}<span class="tag">{{.}}<form method="post" action="{{$base}}/tags/remove">{{template "csrf" $u}}<input type="hidden" name="tag" value="{{.}}"><input type="hidden" name="tab" value="{{$d.Tab}}"><button title="Remove tag" aria-label="Remove tag {{.}}">×</button></form></span> {{end}}</span>
-  </div>
+<div class="case-tags small">
+  <span class="muted">Open follow-ups</span> <b>{{$n := 0}}{{range $d.Followups}}{{if not .DoneAt}}{{$n = add $n 1}}{{end}}{{end}}{{$n}}</b>
+  <span class="right">{{range $c.Tags}}<span class="tag">{{.}}<form method="post" action="{{$base}}/tags/remove">{{template "csrf" $u}}<input type="hidden" name="tag" value="{{.}}"><input type="hidden" name="tab" value="{{$d.Tab}}"><button title="Remove tag" aria-label="Remove tag {{.}}">×</button></form></span> {{end}}</span>
 </div>
 
 <nav class="tabs">
@@ -61,6 +68,22 @@
 <div class="grid main-side">
   <div class="stack">
     {{with $d.Health}}{{if or .Failed .Stale}}<p class="notice"><b>Lookups need attention:</b> {{if .Failed}}{{.Failed}} unavailable{{end}}{{if and .Failed .Stale}}, {{end}}{{if .Stale}}{{.Stale}} out of date{{end}}. <a href="{{$base}}?tab=investigation#health">Review and retry</a></p>{{end}}{{end}}
+    {{with $d.Replies}}
+    <section class="card" id="reply-reporter" data-replies>
+      <div class="item-head"><h2>Reply to the reporter</h2>
+        <select class="right w260" aria-label="Kind of reply" data-reply-pick>{{range .}}<option value="{{.Kind}}"{{if eq .Kind $d.ReplyKind}} selected{{end}}>{{.Name}}</option>{{end}}</select></div>
+      <p class="tiny muted">Ready to paste into Outlook, signed as the company this case belongs to. It never mentions the case number. Copying it saves a draft, and Watchpost records it as sent once it appears in Sent Items.</p>
+      {{range .}}<div class="reply-pane" data-reply="{{.Kind}}"{{if ne .Kind $d.ReplyKind}} hidden{{end}}>
+        <p class="small mt8"><span class="muted">To</span> {{if .Recipient}}{{.Recipient}}{{else}}<span class="muted">the reporter</span>{{end}} · <span class="muted">Subject</span> {{.Subject}}</p>
+        <pre class="ack mt8" data-copy-text>{{.Body}}</pre>
+        <form method="post" action="{{$base}}/reply" class="inline mt8">{{template "csrf" $u}}<input type="hidden" name="kind" value="{{.Kind}}">
+          <button type="button" class="btn sm primary" data-copy-reply>Copy reply</button>
+          <button class="btn sm">Edit as a letter</button>
+          <span class="tiny muted" data-copied hidden>Copied. Paste it into Outlook and send.</span>
+        </form>
+      </div>{{end}}
+    </section>
+    {{end}}
     {{if $c.Summary}}<section class="card"><h2>Summary</h2><div class="pre">{{$c.Summary}}</div>{{if $c.Reporter}}<p class="small muted mt10">Reported by {{$c.Reporter}}</p>{{end}}</section>{{end}}
     {{if or $d.Pinned $d.PinnedLookups}}
     <section class="card"><h2>Key findings <span class="tiny">pinned</span></h2>

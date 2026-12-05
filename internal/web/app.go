@@ -252,6 +252,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /cases/{ref}/letters/{id}", u(a.letterSave))
 	mux.HandleFunc("GET /cases/{ref}/letters/{id}/pdf", u(a.letterPDF))
 	mux.HandleFunc("POST /cases/{ref}/letters/{id}/sent", u(a.letterSent))
+	mux.HandleFunc("POST /cases/{ref}/letters/{id}/sentmatch", u(a.letterSentMatch))
+	mux.HandleFunc("POST /cases/{ref}/reply", u(a.caseReply))
 	mux.HandleFunc("POST /cases/{ref}/letters/{id}/delete", u(a.letterDelete))
 	mux.HandleFunc("POST /cases/{ref}/exports", u(a.exportCreate))
 	mux.HandleFunc("GET /cases/{ref}/exports/{id}", u(a.exportDownload))

@@ -46,9 +46,20 @@
   </div>
   <aside class="stack">
     {{if eq $l.Status "draft"}}
+    {{range $d.SentMatches}}
+    <section class="card notice-card">
+      <h2>Found in Sent Items?</h2>
+      <p class="small">A message sent {{with .SentAt}}{{time .}}{{end}} from {{.From}} to {{short .To 120}} reads {{.Percent}}% like this draft: “{{short .Subject 100}}”.</p>
+      <div class="inline mt8">
+        <form method="post" action="{{$base}}/sentmatch">{{template "csrf" $u}}<input type="hidden" name="match" value="{{.ID}}"><input type="hidden" name="action" value="confirm"><button class="btn primary sm">Yes, record it as sent</button></form>
+        <form method="post" action="{{$base}}/sentmatch">{{template "csrf" $u}}<input type="hidden" name="match" value="{{.ID}}"><input type="hidden" name="action" value="reject"><button class="btn sm">Not this one</button></form>
+      </div>
+      <p class="tiny mt8">Recording it keeps the text that was actually sent, with its real time, and adds the sent copy to the conversation.</p>
+    </section>
+    {{end}}
     <section class="card">
       <h2>Record as sent</h2>
-      <p class="small muted">After you send the saved text from your own mail, record it here. The letter is locked, its PDF is kept, and it appears in the case's conversation. If you later add the copy from Sent Items, it attaches to this same entry.</p>
+      <p class="small muted">Watchpost looks for this draft in the Sent folders your key can read (yours and shared mailboxes) every ten minutes and records it on its own when the text matches; you can also record it here. After you send the saved text from your own mail, record it here. The letter is locked, its PDF is kept, and it appears in the case's conversation. If you later add the copy from Sent Items, it attaches to this same entry.</p>
       <form class="mt10" method="post" action="{{$base}}/sent">{{template "csrf" $u}}
         <div class="field"><label for="ch">Sent by</label><select id="ch" name="channel">{{range $d.Channels}}<option>{{.}}</option>{{end}}</select></div>
         <div class="field"><label for="rd">Reply expected by (optional)</label><input id="rd" type="date" name="response_due"></div>

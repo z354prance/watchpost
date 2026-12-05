@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"github.com/z354prance/watchpost/internal/investigate"
 	"image"
@@ -228,7 +229,7 @@ func (a *App) letterCreate(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	lh := a.letterhead(r.Context(), lhID)
 	recipient := clip(r.FormValue("recipient"), 300)
-	subject, body := "Re: "+c.Ref, "Hello "+fallback(recipient, "[recipient]")+",\n\n\n\nRegards,\n"+u.Display()+"\n"+lh.OrgName
+	subject, body := "Regarding "+fallback(c.Target, c.Title), "Hello "+fallback(recipient, "[recipient]")+",\n\n\n\nRegards,\n"+u.Display()+"\n"+lh.OrgName
 	var threadArg any
 	if tid := formID(r.FormValue("thread")); tid > 0 {
 		// Replying inside a conversation: address it to the last person who
@@ -286,7 +287,8 @@ func (a *App) letterView(w http.ResponseWriter, r *http.Request, u *User) {
 	lh := a.letterhead(r.Context(), l.LetterheadID)
 	_, canTrack := takedownTarget(c)
 	a.render(w, r, u, "letter", "Letter · "+c.Ref, map[string]any{"Blanks": letterBlanks(l), "CanTrack": canTrack && !a.takedownWatch(r.Context(), c.ID).Active(), "Section": "cases", "Case": c, "Letter": l, "Letterhead": lh, "Letterheads": a.letterheads(r.Context(), true), "AIReady": l.Status == "draft" && a.aiAvailable(r.Context(), u),
-		"Channels": channels})
+		"SentMatches": a.pendingSentMatches(r.Context(), l.ID),
+		"Channels":    channels})
 }
 
 func (a *App) letterSave(w http.ResponseWriter, r *http.Request, u *User) {
@@ -423,49 +425,22 @@ func (a *App) letterSent(w http.ResponseWriter, r *http.Request, u *User) {
 	if !oneOf(ch, channels) {
 		ch = "email"
 	}
-	now := time.Now()
-	data := a.renderLetter(r.Context(), c, l, now)
-	sum := sha256.Sum256(data)
-	tx, err := a.db().BeginTx(r.Context(), nil)
-	if err != nil {
-		a.fail(w, err)
-		return
-	}
-	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE letters SET status='sent', pdf=$1, pdf_sha256=$2, sent_at=$3, sent_by=$4 WHERE id=$5 AND status='draft'`,
-		data, hex.EncodeToString(sum[:]), now, u.ID, l.ID)
-	if n, _ := res.RowsAffected(); err != nil || n == 0 {
-		http.Redirect(w, r, dest, http.StatusSeeOther)
-		return
-	}
-	var due any
+	var due string
 	if d := r.FormValue("response_due"); d != "" {
 		if _, err := time.Parse("2006-01-02", d); err == nil {
 			due = d
 		}
 	}
-	var followup any
-	if due != nil {
-		var fid int64
-		tx.QueryRow(`INSERT INTO followups (case_id, title, due_on, created_by) VALUES ($1,$2,$3,$4) RETURNING id`,
-			c.ID, "Expect a reply to “"+clip(l.Subject, 120)+"”", due, u.ID).Scan(&fid)
-		followup = fid
+	sum, err := a.recordLetterSent(r.Context(), c, l, u.ID, u.Display()+" <"+u.Email+">", time.Now(), ch, due)
+	if err == errAlreadySent {
+		http.Redirect(w, r, dest, http.StatusSeeOther)
+		return
 	}
-	var thread any
-	if l.ThreadID > 0 {
-		thread = l.ThreadID
-	}
-	from := u.Display() + " <" + u.Email + ">"
-	if _, err := tx.Exec(`INSERT INTO emails (case_id, thread_id, direction, channel, letter_id, subject, from_addr, to_addr, sent_at, body, reply_due, followup_id, created_by, subject_key)
-		VALUES ($1,$2,'sent',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, c.ID, thread, ch, l.ID, l.Subject, from, l.Recipient, now, l.Body, due, followup, u.ID, investigate.NormalizeSubject(l.Subject)); err != nil {
+	if err != nil {
 		a.fail(w, err)
 		return
 	}
-	if err := tx.Commit(); err != nil {
-		a.fail(w, err)
-		return
-	}
-	a.event(r.Context(), c.ID, u.ID, "letter sent", fmt.Sprintf("by %s to %s: %s (PDF SHA-256 %s)", ch, fallback(l.Recipient, "recipient"), l.Subject, hex.EncodeToString(sum[:])))
+	a.event(r.Context(), c.ID, u.ID, "letter sent", fmt.Sprintf("by %s to %s: %s (PDF SHA-256 %s)", ch, fallback(l.Recipient, "recipient"), l.Subject, sum))
 	msg := "Recorded as sent. The letter is locked, its PDF is kept, and it now appears in the conversation."
 	if r.FormValue("track") == "on" {
 		if tw := a.takedownWatch(r.Context(), c.ID); !tw.Active() {
@@ -478,6 +453,49 @@ func (a *App) letterSent(w http.ResponseWriter, r *http.Request, u *User) {
 	var eid int64
 	a.db().QueryRowContext(r.Context(), `SELECT id FROM emails WHERE letter_id=$1`, l.ID).Scan(&eid)
 	http.Redirect(w, r, fmt.Sprintf("/cases/%s/emails/%d#m%d", c.Ref, eid, eid), http.StatusSeeOther)
+}
+
+var errAlreadySent = errors.New("the letter was already recorded as sent")
+
+// recordLetterSent locks a draft as sent: its PDF is kept and it joins the
+// case's conversation. due sets a reply follow-up. It returns the PDF's
+// SHA-256.
+func (a *App) recordLetterSent(ctx context.Context, c *Case, l *Letter, by int64, from string, now time.Time, ch, due string) (string, error) {
+	data := a.renderLetter(ctx, c, l, now)
+	sum := sha256.Sum256(data)
+	tx, err := a.db().BeginTx(ctx, nil)
+	if err != nil {
+		return "", err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE letters SET status='sent', pdf=$1, pdf_sha256=$2, sent_at=$3, sent_by=$4 WHERE id=$5 AND status='draft'`,
+		data, hex.EncodeToString(sum[:]), now, nullID(by), l.ID)
+	if err != nil {
+		return "", err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return "", errAlreadySent
+	}
+	var dueArg, followup any
+	if due != "" {
+		dueArg = due
+		var fid int64
+		tx.QueryRow(`INSERT INTO followups (case_id, title, due_on, created_by) VALUES ($1,$2,$3,$4) RETURNING id`,
+			c.ID, "Expect a reply to “"+clip(l.Subject, 120)+"”", due, nullID(by)).Scan(&fid)
+		followup = fid
+	}
+	var thread any
+	if l.ThreadID > 0 {
+		thread = l.ThreadID
+	}
+	if _, err := tx.Exec(`INSERT INTO emails (case_id, thread_id, direction, channel, letter_id, subject, from_addr, to_addr, sent_at, body, reply_due, followup_id, created_by, subject_key)
+		VALUES ($1,$2,'sent',$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`, c.ID, thread, ch, l.ID, l.Subject, from, l.Recipient, now, l.Body, dueArg, followup, nullID(by), investigate.NormalizeSubject(l.Subject)); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(sum[:]), nil
 }
 
 func (a *App) letterDelete(w http.ResponseWriter, r *http.Request, u *User) {

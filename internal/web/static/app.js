@@ -269,3 +269,24 @@
     });
   });
 })();
+
+// Case page: pick a reporter reply, copy it, and save it as a draft so a sent
+// copy can be found in Sent Items.
+(function () {
+  var box = document.querySelector("[data-replies]");
+  if (!box) return;
+  var pick = box.querySelector("[data-reply-pick]");
+  if (pick) pick.addEventListener("change", function () {
+    box.querySelectorAll("[data-reply]").forEach(function (p) { p.hidden = p.dataset.reply !== pick.value; });
+  });
+  box.querySelectorAll("[data-copy-reply]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var pane = b.closest("[data-reply]");
+      var text = pane.querySelector("[data-copy-text]").textContent;
+      var done = function () { var n = pane.querySelector("[data-copied]"); if (n) n.hidden = false; };
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(done, done); else done();
+      var form = b.closest("form");
+      fetch(form.action, { method: "POST", body: new FormData(form), headers: { "X-Requested-With": "fetch" }, credentials: "same-origin" }).catch(function () {});
+    });
+  });
+})();

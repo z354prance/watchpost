@@ -415,6 +415,24 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 	data["AI"] = a.aiAvailable(ctx, u)
 	// Opening a case marks its mentions of you as read.
 	a.db().ExecContext(ctx, `UPDATE mentions SET read_at=now() WHERE case_id=$1 AND user_id=$2 AND read_at IS NULL`, c.ID, u.ID)
+	// The header: registrar, whether the domain resolves, the next step, and
+	// a reply for the reporter.
+	facts := a.caseFactsFor(ctx, []int64{c.ID})[c.ID]
+	data["Next"] = nextStep(c, facts, a.today())
+	data["Facts"] = facts
+	if c.Kind == "domain" {
+		if n, _, ok := a.caseRegistrar(ctx, c.ID, c.Target); ok {
+			data["Registrar"] = n
+		}
+	}
+	if tw, ok := data["Takedown"].(*TakedownWatch); ok && tw != nil && tw.Last != nil && tw.Last.DNSOK {
+		data["Resolves"] = map[bool]string{true: "yes", false: "no"}[tw.Last.Resolves]
+		data["ResolvesAt"] = tw.LastCheck
+	}
+	if c.Reporter != "" || c.InboxAddress != "" {
+		data["Replies"] = a.replyOptions(ctx, c)
+		data["ReplyKind"] = defaultReplyKind(c, facts)
+	}
 	a.render(w, r, u, "case", c.Ref+" · "+c.Title, data)
 }
 
