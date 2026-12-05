@@ -298,6 +298,14 @@ func (a *App) caseFor(w http.ResponseWriter, r *http.Request, u *User) *Case {
 }
 
 func caseURL(c *Case, tab string) string {
+	switch tab {
+	case "investigation":
+		tab = "evidence"
+	case "exports":
+		return "/cases/" + c.Ref + "?tab=activity#exports"
+	case "decisions":
+		return "/cases/" + c.Ref + "#decisions"
+	}
 	if tab == "" || tab == "overview" {
 		return "/cases/" + c.Ref
 	}
@@ -311,8 +319,17 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 	}
 	ctx := r.Context()
 	tab := r.URL.Query().Get("tab")
-	tabs := []string{"overview", "investigation", "evidence", "correspondence", "decisions", "exports", "activity"}
-	if !oneOf(tab, tabs) {
+	// Four tabs: decisions show on the overview, lookups with the evidence,
+	// exports with the activity. Old links still land in the right place.
+	switch tab {
+	case "investigation":
+		tab = "evidence"
+	case "decisions":
+		tab = "overview"
+	case "exports":
+		tab = "activity"
+	}
+	if !oneOf(tab, []string{"overview", "evidence", "correspondence", "activity"}) {
 		tab = "overview"
 	}
 	data := map[string]any{"Section": "cases", "Case": c, "Tab": tab, "Statuses": statuses, "Priorities": priorities,
@@ -424,11 +441,13 @@ func (a *App) caseView(w http.ResponseWriter, r *http.Request, u *User) {
 	data["Next"] = nextStep(c, facts, a.today())
 	data["Campaigns"] = a.caseCampaigns(ctx, c.ID)
 	data["Facts"] = facts
+	registrar := ""
 	if c.Kind == "domain" {
 		if n, _, ok := a.caseRegistrar(ctx, c.ID, c.Target); ok {
-			data["Registrar"] = n
+			data["Registrar"], registrar = n, n
 		}
 	}
+	data["NextAction"] = nextAction(c, facts, registrar)
 	if tw, ok := data["Takedown"].(*TakedownWatch); ok && tw != nil && tw.Last != nil && tw.Last.DNSOK {
 		data["Resolves"] = map[bool]string{true: "yes", false: "no"}[tw.Last.Resolves]
 		data["ResolvesAt"] = tw.LastCheck

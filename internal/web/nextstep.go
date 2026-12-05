@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"net/http"
 	"strings"
 	"time"
 
@@ -194,4 +195,128 @@ func firstName(u *User) string {
 	}
 	name, _, _ := strings.Cut(u.Email, "@")
 	return name
+}
+
+// NextAction is the case header's main button: whatever the next step is.
+type NextAction struct {
+	Label  string
+	Href   string // a link, or
+	Post   string // a form action (with Action as its "action" field)
+	Action string
+}
+
+func nextAction(c *Case, f *caseFacts, registrar string) NextAction {
+	base := "/cases/" + c.Ref
+	if f == nil {
+		f = &caseFacts{}
+	}
+	isDomain := c.Kind == "domain" || c.Kind == "url"
+	switch {
+	case c.Status == "closed":
+		return NextAction{Label: "Reopen", Post: base + "/reopen"}
+	case f.Takedown == "confirmed":
+		return NextAction{Label: "Confirm & close", Post: base + "/takedown", Action: "close"}
+	case c.AssigneeID == 0:
+		return NextAction{Label: "Take this case", Post: base + "/claim"}
+	case hasTag(c, "icann-notice") && f.LettersSent == 0:
+		return NextAction{Label: "Reply to ICANN", Href: base + "?tab=correspondence#new-letter"}
+	case (hasTag(c, "law-enforcement") || hasTag(c, "data-request") || hasTag(c, "legal-request")) && f.LettersSent == 0:
+		return NextAction{Label: "Write the response", Href: base + "?tab=correspondence#new-letter"}
+	case isDomain && f.Evidence == 0:
+		return NextAction{Label: "Capture screenshot", Href: base + "?tab=evidence#capture"}
+	case f.Decisions == 0 && hasTag(c, "our-registrar"):
+		return NextAction{Label: "Record decision", Href: base + "#decisions"}
+	case hasTag(c, "other-registrar") && f.LettersSent == 0:
+		label := "Report to the registrar"
+		if registrar != "" {
+			label = "Write to " + clip(registrar, 30)
+		}
+		return NextAction{Label: label, Href: base + "?tab=correspondence#new-letter"}
+	case f.Takedown == "moved":
+		return NextAction{Label: "Report to the new host", Href: base + "?tab=correspondence#new-letter"}
+	case f.Decisions == 0:
+		return NextAction{Label: "Record decision", Href: base + "#decisions"}
+	}
+	return NextAction{Label: "Close the case", Href: base + "#close"}
+}
+
+// caseSet changes one field from the case header: title, status, priority,
+// owner or due date.
+func (a *App) caseSet(w http.ResponseWriter, r *http.Request, u *User) {
+	c := a.caseFor(w, r, u)
+	if c == nil {
+		return
+	}
+	ctx := r.Context()
+	v := strings.TrimSpace(r.FormValue("value"))
+	if r.FormValue("clear") == "1" {
+		v = ""
+	}
+	var q, change string
+	var arg any
+	switch r.FormValue("field") {
+	case "title":
+		if v = clip(v, 200); v == "" || v == c.Title {
+			break
+		}
+		q, arg, change = `title=$2`, v, "title → "+v
+	case "status":
+		if !oneOf(v, statuses) || v == "closed" || v == c.Status {
+			break
+		}
+		q, arg, change = `status=$2`, v, "status "+c.Status+" → "+v
+	case "priority":
+		if !oneOf(v, priorities) || v == c.Priority {
+			break
+		}
+		q, arg, change = `priority=$2`, v, "priority "+c.Priority+" → "+v
+	case "due_on":
+		if v != "" {
+			if _, err := time.Parse("2006-01-02", v); err != nil {
+				flashErr(w, "That isn't a valid date.")
+				http.Redirect(w, r, caseURL(c, ""), http.StatusSeeOther)
+				return
+			}
+		}
+		if v == c.DueOn {
+			break
+		}
+		if v == "" {
+			q, arg, change = `due_on=$2`, nil, "due date → none"
+		} else {
+			q, arg, change = `due_on=$2::date`, v, "due date → "+v
+		}
+	case "assignee":
+		id := formID(v)
+		if id == c.AssigneeID {
+			break
+		}
+		var who any
+		if id > 0 {
+			who = id
+		}
+		if _, err := a.db().ExecContext(ctx, `UPDATE cases SET assignee_id=$2, status=CASE WHEN status='new' AND $2::bigint IS NOT NULL THEN 'investigating' ELSE status END,
+			version=version+1, updated_at=now() WHERE id=$1`, c.ID, who); err != nil {
+			a.fail(w, err)
+			return
+		}
+		name := "nobody"
+		if id > 0 {
+			name = a.personName(ctx, id)
+			a.db().ExecContext(ctx, `INSERT INTO watches (case_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING`, c.ID, id)
+		}
+		a.event(ctx, c.ID, u.ID, "assigned", name)
+		flash(w, "Owner: "+name+".")
+		back(w, r, caseURL(c, ""))
+		return
+	}
+	if q != "" {
+		if _, err := a.db().ExecContext(ctx, `UPDATE cases SET `+q+`, version=version+1, updated_at=now() WHERE id=$1`, c.ID, arg); err != nil {
+			a.fail(w, err)
+			return
+		}
+		a.event(ctx, c.ID, u.ID, "updated", change)
+		flash(w, "Saved: "+change+".")
+	}
+	back(w, r, caseURL(c, ""))
 }

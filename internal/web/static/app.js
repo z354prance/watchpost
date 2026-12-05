@@ -290,3 +290,20 @@
     });
   });
 })();
+
+// Selects marked data-autosubmit save as soon as they change; open header
+// editors close when another opens.
+(function () {
+  document.querySelectorAll("select[data-autosubmit]").forEach(function (s) {
+    s.addEventListener("change", function () { s.form.submit(); });
+  });
+  var eds = document.querySelectorAll("details.hed");
+  eds.forEach(function (d) {
+    d.addEventListener("toggle", function () {
+      if (d.open) eds.forEach(function (o) { if (o !== d) o.open = false; });
+    });
+  });
+  document.addEventListener("click", function (e) {
+    eds.forEach(function (d) { if (d.open && !d.contains(e.target)) d.open = false; });
+  });
+})();
